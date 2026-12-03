@@ -15,18 +15,27 @@ permissions:
 jobs:
   sign:
     name: Sign Developer ID archive
-    runs-on: self-hosted
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 20
+
     env:
-      TEMP_KEYCHAIN: ${{ runner.temp }}/llp-signing-${{ github.run_id }}.keychain-db
-      CERTIFICATE_FILE: ${{ runner.temp }}/developer-id-${{ github.run_id }}.p12
-      ENTITLEMENTS_FILE: ${{ runner.temp }}/llp-entitlements-${{ github.run_id }}.plist
-      ARTIFACT_DIR: ${{ runner.temp }}/signed-artifact
+      WORK_DIR: ${{ runner.temp }}/llp-sign-${{ github.run_id }}-${{ github.run_attempt }}
+
+      TEMP_KEYCHAIN: ${{ runner.temp }}/llp-sign-${{ github.run_id }}-${{ github.run_attempt }}/signing.keychain-db
+
+      CERTIFICATE_FILE: ${{ runner.temp }}/llp-sign-${{ github.run_id }}-${{ github.run_attempt }}/developer-id.p12
+
+      ENTITLEMENTS_FILE: ${{ runner.temp }}/llp-sign-${{ github.run_id }}-${{ github.run_attempt }}/entitlements.plist
+
+      BUILD_ARTIFACT_DIR: ${{ runner.temp }}/llp-sign-${{ github.run_id }}-${{ github.run_attempt }}/build-artifacts
+
+      ARTIFACT_DIR: ${{ runner.temp }}/llp-sign-${{ github.run_id }}-${{ github.run_attempt }}/signed-artifact
+
     steps:
       - name: Checkout workflow scripts
         uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
-          path: .workflow-scripts
           persist-credentials: false
 
       - name: Parse workflow context
@@ -34,8 +43,19 @@ jobs:
         shell: bash
         env:
           CONTEXT: ${{ inputs.context }}
-        run: bash .workflow-scripts/.github/scripts/common/parse-context.sh required:build_run_id
-      - name: Validate signing secrets and Build Run ID
+        run: |
+          bash .github/scripts/common/parse-context.sh \
+            required:build_run_id
+
+      - name: Initialize signing workspace
+        shell: bash
+        run: |
+          mkdir -p "$WORK_DIR"
+          mkdir -p "$BUILD_ARTIFACT_DIR"
+          mkdir -p "$ARTIFACT_DIR"
+          chmod 700 "$WORK_DIR"
+
+      - name: Validate signing configuration
         id: preflight
         shell: bash
         env:
@@ -44,24 +64,30 @@ jobs:
           SIGNING_IDENTITY: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION_IDENTITY }}
           KEYCHAIN_PASSWORD: ${{ secrets.APPLE_SIGNING_KEYCHAIN_PASSWORD }}
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: bash .workflow-scripts/.github/scripts/sign/validate-signing-secrets-and-build-run-id.sh
-      - name: Download source build artifact
+          BUILD_RUN_ID: ${{ steps.context.outputs.build_run_id }}
+        run: |
+          bash .github/scripts/sign/validate-signing-secrets-and-build-run-id.sh
+
+      - name: Download build artifact
         uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
           run-id: ${{ steps.context.outputs.build_run_id }}
           pattern: llp-macos-*
-          path: ${{ runner.temp }}/build-artifacts
-          merge-multiple: true
+          path: ${{ env.BUILD_ARTIFACT_DIR }}
+          merge-multiple: false
 
-      - name: Verify build artifact provenance and archive
+      - name: Verify build artifact
         id: source
         shell: bash
         env:
           EXPECTED_REPOSITORY: ${{ github.repository }}
-        run: bash .workflow-scripts/.github/scripts/sign/verify-build-artifact-provenance-and-archive.sh
-      - name: Create temporary keychain and import Developer ID certificate
+          BUILD_RUN_ID: ${{ steps.context.outputs.build_run_id }}
+        run: |
+          bash .github/scripts/sign/verify-build-artifact-provenance-and-archive.sh
+
+      - name: Import Developer ID certificate
         id: keychain
         shell: bash
         env:
@@ -69,7 +95,9 @@ jobs:
           CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD }}
           SIGNING_IDENTITY: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION_IDENTITY }}
           KEYCHAIN_PASSWORD: ${{ secrets.APPLE_SIGNING_KEYCHAIN_PASSWORD }}
-        run: bash .workflow-scripts/.github/scripts/sign/create-temporary-keychain-and-import-developer-id-certificate.sh
+        run: |
+          bash .github/scripts/sign/create-temporary-keychain-and-import-developer-id-certificate.sh
+
       - name: Sign and verify app
         shell: bash
         env:
@@ -82,17 +110,19 @@ jobs:
           VERSION: ${{ steps.source.outputs.version }}
           BUILD_NUMBER: ${{ steps.source.outputs.build_number }}
           BUILD_ARTIFACT: ${{ steps.source.outputs.artifact_name }}
-        run: bash .workflow-scripts/.github/scripts/sign/sign-and-verify-app.sh
+        run: |
+          bash .github/scripts/sign/sign-and-verify-app.sh
+
       - name: Upload signed artifact
-        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: llp-signed-${{ steps.source.outputs.version }}-${{ steps.source.outputs.build_number }}
-          path: ${{ runner.temp }}/signed-artifact/
+          path: ${{ env.ARTIFACT_DIR }}/
           if-no-files-found: error
           retention-days: 30
 
-      - name: Clean temporary signing credentials
+      - name: Clean signing workspace
         if: always()
         shell: bash
-        run: bash .workflow-scripts/.github/scripts/sign/clean-temporary-signing-credentials.sh
+        run: |
+          bash .github/scripts/sign/clean-temporary-signing-credentials.sh
