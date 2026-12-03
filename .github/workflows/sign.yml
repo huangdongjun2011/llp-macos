@@ -18,25 +18,30 @@ jobs:
     runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 20
 
-    env:
-      WORK_DIR: ${{ runner.temp }}/llp-sign-${{ github.run_id }}-${{ github.run_attempt }}
-
-      TEMP_KEYCHAIN: ${{ runner.temp }}/llp-sign-${{ github.run_id }}-${{ github.run_attempt }}/signing.keychain-db
-
-      CERTIFICATE_FILE: ${{ runner.temp }}/llp-sign-${{ github.run_id }}-${{ github.run_attempt }}/developer-id.p12
-
-      ENTITLEMENTS_FILE: ${{ runner.temp }}/llp-sign-${{ github.run_id }}-${{ github.run_attempt }}/entitlements.plist
-
-      BUILD_ARTIFACT_DIR: ${{ runner.temp }}/llp-sign-${{ github.run_id }}-${{ github.run_attempt }}/build-artifacts
-
-      ARTIFACT_DIR: ${{ runner.temp }}/llp-sign-${{ github.run_id }}-${{ github.run_attempt }}/signed-artifact
-
     steps:
       - name: Checkout workflow scripts
         uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+
+      - name: Set signing workspace paths
+        id: paths
+        shell: bash
+        run: |
+          work_dir="$RUNNER_TEMP/llp-sign-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          {
+            echo "WORK_DIR=$work_dir"
+            echo "TEMP_KEYCHAIN=$work_dir/signing.keychain-db"
+            echo "CERTIFICATE_FILE=$work_dir/developer-id.p12"
+            echo "ENTITLEMENTS_FILE=$work_dir/entitlements.plist"
+            echo "BUILD_ARTIFACT_DIR=$work_dir/build-artifacts"
+            echo "ARTIFACT_DIR=$work_dir/signed-artifact"
+          } >> "$GITHUB_ENV"
+          {
+            echo "BUILD_ARTIFACT_DIR=$work_dir/build-artifacts"
+            echo "ARTIFACT_DIR=$work_dir/signed-artifact"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Parse workflow context
         id: context
@@ -75,7 +80,7 @@ jobs:
           repository: ${{ github.repository }}
           run-id: ${{ steps.context.outputs.build_run_id }}
           pattern: llp-macos-*
-          path: ${{ env.BUILD_ARTIFACT_DIR }}
+          path: ${{ steps.paths.outputs.BUILD_ARTIFACT_DIR }}
           merge-multiple: false
 
       - name: Verify build artifact
@@ -117,7 +122,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: llp-signed-${{ steps.source.outputs.version }}-${{ steps.source.outputs.build_number }}
-          path: ${{ env.ARTIFACT_DIR }}/
+          path: ${{ steps.paths.outputs.ARTIFACT_DIR }}/
           if-no-files-found: error
           retention-days: 30
 
