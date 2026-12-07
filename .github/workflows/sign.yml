@@ -32,8 +32,6 @@ jobs:
           work_dir="$RUNNER_TEMP/llp-sign-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           {
             echo "WORK_DIR=$work_dir"
-            echo "TEMP_KEYCHAIN=$work_dir/signing.keychain-db"
-            echo "CERTIFICATE_FILE=$work_dir/developer-id.p12"
             echo "ENTITLEMENTS_FILE=$work_dir/entitlements.plist"
             echo "BUILD_ARTIFACT_DIR=$work_dir/build-artifacts"
             echo "ARTIFACT_DIR=$work_dir/signed-artifact"
@@ -64,10 +62,7 @@ jobs:
         id: preflight
         shell: bash
         env:
-          CERTIFICATE_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_BASE64 }}
-          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD }}
           SIGNING_IDENTITY: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION_IDENTITY }}
-          KEYCHAIN_PASSWORD: ${{ secrets.APPLE_SIGNING_KEYCHAIN_PASSWORD }}
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           BUILD_RUN_ID: ${{ steps.context.outputs.build_run_id }}
         run: |
@@ -92,21 +87,19 @@ jobs:
         run: |
           bash .github/scripts/sign/verify-build-artifact-provenance-and-archive.sh
 
-      - name: Import Developer ID certificate
+      - name: Check runner Keychain signing identity
         id: keychain
         shell: bash
         env:
-          CERTIFICATE_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_BASE64 }}
-          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD }}
           SIGNING_IDENTITY: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION_IDENTITY }}
-          KEYCHAIN_PASSWORD: ${{ secrets.APPLE_SIGNING_KEYCHAIN_PASSWORD }}
         run: |
-          bash .github/scripts/sign/create-temporary-keychain-and-import-developer-id-certificate.sh
+          bash .github/scripts/sign/check-runner-keychain-signing-identity.sh
 
       - name: Sign and verify app
         shell: bash
         env:
-          SIGNING_IDENTITY: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION_IDENTITY }}
+          SIGNING_IDENTITY: ${{ steps.keychain.outputs.signing_identity }}
+          SIGNING_IDENTITY_NAME: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION_IDENTITY }}
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           ENTITLEMENTS_BASE64: ${{ secrets.APPLE_SIGNING_ENTITLEMENTS_BASE64 }}
           ARCHIVE_PATH: ${{ steps.source.outputs.archive }}
@@ -130,4 +123,4 @@ jobs:
         if: always()
         shell: bash
         run: |
-          bash .github/scripts/sign/clean-temporary-signing-credentials.sh
+          rm -f "$ENTITLEMENTS_FILE"
