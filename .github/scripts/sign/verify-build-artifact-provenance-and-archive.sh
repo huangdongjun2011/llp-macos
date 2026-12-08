@@ -2,7 +2,9 @@
 # Extracted from .github/workflows/sign.yml
 set -euo pipefail
 fail() { echo "::error::$*"; exit 1; }
-metadata="$(find "$RUNNER_TEMP/build-artifacts" -name build-metadata.json -type f -print -quit)"
+build_artifact_dir="${BUILD_ARTIFACT_DIR:-$RUNNER_TEMP/build-artifacts}"
+[[ -d "$build_artifact_dir" ]] || fail "Build artifact download directory does not exist: $build_artifact_dir"
+metadata="$(find "$build_artifact_dir" -name build-metadata.json -type f -print -quit)"
 [[ -n "$metadata" ]] || fail "The specified Build Run artifact has no build-metadata.json; refusing to sign an unverified artifact."
 python3 - "$metadata" "$BUILD_RUN_ID" "$EXPECTED_REPOSITORY" <<'PY'
 import json, re, sys

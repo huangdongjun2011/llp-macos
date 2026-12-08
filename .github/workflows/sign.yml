@@ -84,6 +84,7 @@ jobs:
         env:
           EXPECTED_REPOSITORY: ${{ github.repository }}
           BUILD_RUN_ID: ${{ steps.context.outputs.build_run_id }}
+          BUILD_ARTIFACT_DIR: ${{ steps.paths.outputs.BUILD_ARTIFACT_DIR }}
         run: |
           bash .github/scripts/sign/verify-build-artifact-provenance-and-archive.sh
 
