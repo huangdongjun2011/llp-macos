@@ -16,6 +16,8 @@ jobs:
   notarize:
     name: Notarize and staple signed app
     runs-on: [self-hosted, macOS, ARM64]
+    env:
+      NOTARY_PROFILE: ${{ vars.APPLE_NOTARY_PROFILE }}
 
     steps:
       - name: Checkout workflow scripts
@@ -31,9 +33,9 @@ jobs:
         env:
           CONTEXT: ${{ inputs.context }}
         run: |
+          [[ -n "${NOTARY_PROFILE:-}" ]] || { echo "::error::Repository variable APPLE_NOTARY_PROFILE must define the Keychain profile name." >&2; exit 1; }
           bash .workflow-scripts/.github/scripts/common/parse-context.sh \
-            required:sign_run_id \
-            required:notary_profile
+            required:sign_run_id
 
       - name: Initialize working directories
         id: paths
@@ -54,8 +56,6 @@ jobs:
 
       - name: Validate local notarization credentials
         shell: bash
-        env:
-          NOTARY_PROFILE: ${{ steps.context.outputs.notary_profile }}
         run: |
           if ! xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" --output-format json > "$WORK_DIR/notary-history.json" 2> "$WORK_DIR/notary-auth.stderr"; then
             echo "::error::Could not validate local notarization profile '$NOTARY_PROFILE'. Check that the profile exists in the runner user's Keychain and has valid Apple credentials." >&2
@@ -87,7 +87,6 @@ jobs:
         id: submit
         shell: bash
         env:
-          NOTARY_PROFILE: ${{ steps.context.outputs.notary_profile }}
           APP_PATH: ${{ steps.source.outputs.app }}
         run: |
           bash .workflow-scripts/.github/scripts/notarize/submit-app-for-notarization.sh

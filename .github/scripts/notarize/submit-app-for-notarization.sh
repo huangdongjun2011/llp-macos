@@ -2,7 +2,7 @@
 # Extracted from .github/workflows/notarize.yml
 set -euo pipefail
 fail() { echo "::error::$*"; exit 1; }
-[[ -n "${NOTARY_PROFILE:-}" ]] || fail "notary_profile is required to authenticate with the runner Keychain."
+[[ -n "${NOTARY_PROFILE:-}" ]] || fail "NOTARY_PROFILE is required to authenticate with the runner Keychain."
 [[ -d "${WORK_DIR:-}" && -n "${APP_PATH:-}" && -d "$APP_PATH" ]] || fail "Notarization workspace or verified app path is missing."
 submission_zip="$WORK_DIR/LLP-notarization-${GITHUB_RUN_ID}.zip"
 ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "$submission_zip" || fail "Could not create temporary ZIP for Apple notarization."
