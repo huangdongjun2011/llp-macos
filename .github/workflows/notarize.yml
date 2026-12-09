@@ -17,9 +17,6 @@ jobs:
     name: Notarize and staple signed app
     runs-on: [self-hosted, macOS, ARM64]
 
-    env:
-      WORK_DIR: ${{ runner.temp }}/llp-notarize-${{ github.run_id }}-${{ github.run_attempt }}
-
     steps:
       - name: Checkout workflow scripts
         uses: actions/checkout@v4
@@ -42,13 +39,16 @@ jobs:
         id: paths
         shell: bash
         run: |
+          WORK_DIR="$RUNNER_TEMP/llp-notarize-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           [[ "$WORK_DIR" == "$RUNNER_TEMP"/llp-notarize-"$GITHUB_RUN_ID"-"$GITHUB_RUN_ATTEMPT" ]] || { echo "::error::Unsafe notarization workspace path."; exit 1; }
           [[ ! -e "$WORK_DIR" ]] || { echo "::error::Notarization workspace already exists; refusing to reuse runner residue: $WORK_DIR"; exit 1; }
           mkdir -m 700 -p "$WORK_DIR/signed-artifacts"
           mkdir -p "$WORK_DIR/notarized-artifact"
 
+          echo "WORK_DIR=$WORK_DIR" >> "$GITHUB_ENV"
           echo "SIGNED_ARTIFACT_DIR=$WORK_DIR/signed-artifacts" >> "$GITHUB_ENV"
           echo "ARTIFACT_DIR=$WORK_DIR/notarized-artifact" >> "$GITHUB_ENV"
+          echo "work_dir=$WORK_DIR" >> "$GITHUB_OUTPUT"
           echo "signed_artifact_dir=$WORK_DIR/signed-artifacts" >> "$GITHUB_OUTPUT"
           echo "artifact_dir=$WORK_DIR/notarized-artifact" >> "$GITHUB_OUTPUT"
 
@@ -121,7 +121,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: llp-notary-log-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ env.WORK_DIR }}/notary-log.json
+          path: ${{ steps.paths.outputs.work_dir }}/notary-log.json
           if-no-files-found: warn
           retention-days: 14
 
