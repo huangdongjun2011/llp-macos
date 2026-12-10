@@ -10,6 +10,6 @@
   echo "- Build Number: $BUILD_NUMBER"
   echo "- Build Run ID: $BUILD_RUN_ID"
   echo "- Sign Run ID: $SIGN_RUN_ID"
-  echo "- Notarize Run ID: $NOTARIZE_RUN_ID"
+  echo "- Notarize Finalize Run ID: $NOTARIZE_FINALIZE_RUN_ID"
   echo "- Package Run ID: $GITHUB_RUN_ID"
 } >> "$GITHUB_STEP_SUMMARY"

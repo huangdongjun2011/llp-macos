@@ -1,0 +1,109 @@
+name: Submit LLP app for notarization
+
+on:
+  workflow_dispatch:
+    inputs:
+      context:
+        description: "JSON context for this release task"
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  submit:
+    name: Submit signed app to Apple
+    runs-on: [self-hosted, macOS, ARM64]
+    env:
+      APPLE_NOTARY_PROFILE: ${{ vars.APPLE_NOTARY_PROFILE }}
+    steps:
+      - name: Checkout workflow scripts
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: .workflow-scripts
+          persist-credentials: false
+
+      - name: Parse and validate workflow context
+        id: context
+        shell: bash
+        env:
+          CONTEXT: ${{ inputs.context }}
+        run: |
+          bash .workflow-scripts/.github/scripts/common/parse-context.sh \
+            required:sign_run_id required:notary_profile
+          [[ "${NOTARY_PROFILE:-}" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::notary_profile must be a valid local Keychain profile name." >&2; exit 1; }
+          [[ -n "${APPLE_NOTARY_PROFILE:-}" && "$NOTARY_PROFILE" == "$APPLE_NOTARY_PROFILE" ]] || { echo "::error::Context notary_profile must match the runner's configured APPLE_NOTARY_PROFILE." >&2; exit 1; }
+          [[ "$SIGN_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::sign_run_id must be a numeric GitHub Actions Run ID." >&2; exit 1; }
+
+      - name: Initialize workspace
+        id: paths
+        shell: bash
+        run: |
+          work_dir="$RUNNER_TEMP/llp-notary-submit-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          [[ ! -e "$work_dir" ]] || { echo "::error::Submission workspace already exists; refusing runner residue." >&2; exit 1; }
+          mkdir -m 700 -p "$work_dir/signed-artifacts" "$work_dir/submission-artifact"
+          echo "WORK_DIR=$work_dir" >> "$GITHUB_ENV"
+          echo "SIGNED_ARTIFACT_DIR=$work_dir/signed-artifacts" >> "$GITHUB_ENV"
+          echo "ARTIFACT_DIR=$work_dir/submission-artifact" >> "$GITHUB_ENV"
+          echo "work_dir=$work_dir" >> "$GITHUB_OUTPUT"
+          echo "signed_artifact_dir=$work_dir/signed-artifacts" >> "$GITHUB_OUTPUT"
+          echo "artifact_dir=$work_dir/submission-artifact" >> "$GITHUB_OUTPUT"
+
+      - name: Download signed app artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          SIGN_RUN_ID: ${{ steps.context.outputs.sign_run_id }}
+          SIGNED_ARTIFACT_DIR: ${{ steps.paths.outputs.signed_artifact_dir }}
+        run: bash .workflow-scripts/.github/scripts/notarize/download-unique-signed-artifact.sh
+
+      - name: Verify signed artifact provenance and app signature
+        id: source
+        shell: bash
+        env:
+          SIGNED_ARTIFACT_DIR: ${{ steps.paths.outputs.signed_artifact_dir }}
+          EXPECTED_REPOSITORY: ${{ github.repository }}
+          EXPECTED_SIGN_RUN_ID: ${{ steps.context.outputs.sign_run_id }}
+        run: bash .workflow-scripts/.github/scripts/notarize/verify-signed-artifact-provenance-and-app-signature.sh
+
+      - name: Validate local Keychain profile
+        shell: bash
+        env:
+          NOTARY_PROFILE: ${{ steps.context.outputs.notary_profile }}
+        run: bash .workflow-scripts/.github/scripts/notarize/validate-notary-profile.sh
+
+      - name: Submit app without waiting for Apple review
+        id: submit
+        shell: bash
+        env:
+          APP_PATH: ${{ steps.source.outputs.app }}
+          NOTARY_PROFILE: ${{ steps.context.outputs.notary_profile }}
+          SIGN_RUN_ID: ${{ steps.context.outputs.sign_run_id }}
+          COMMIT_SHA: ${{ steps.source.outputs.commit_sha }}
+          VERSION: ${{ steps.source.outputs.version }}
+          BUILD_NUMBER: ${{ steps.source.outputs.build_number }}
+          TEAM_ID: ${{ steps.source.outputs.team_id }}
+          SOURCE_BUILD_RUN_ID: ${{ steps.source.outputs.source_build_run_id }}
+          IDENTITY: ${{ steps.source.outputs.identity }}
+        run: bash .workflow-scripts/.github/scripts/notarize/submit-app-for-notarization.sh
+
+      - name: Upload submission metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: notarize-submission-artifact
+          path: ${{ steps.paths.outputs.artifact_dir }}/notary-submission.json
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Clean temporary files
+        if: always()
+        shell: bash
+        run: |
+          expected="$RUNNER_TEMP/llp-notary-submit-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          if [[ -n "${WORK_DIR:-}" && "$WORK_DIR" == "$expected" && -d "$WORK_DIR" && ! -L "$WORK_DIR" ]]; then
+            rm -rf -- "$WORK_DIR"
+          fi

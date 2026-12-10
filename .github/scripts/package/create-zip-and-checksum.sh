@@ -19,7 +19,9 @@ cat > "$OUTPUT_DIR/package-metadata.json" <<JSON
   "build_number": "$BUILD_NUMBER",
   "build_run_id": "$BUILD_RUN_ID",
   "sign_run_id": "$SIGN_RUN_ID",
-  "notarize_run_id": "$NOTARIZE_RUN_ID",
+  "notarize_run_id": "$NOTARIZE_FINALIZE_RUN_ID",
+  "notarize_finalize_run_id": "$NOTARIZE_FINALIZE_RUN_ID",
+  "notarize_submit_run_id": "$NOTARIZE_SUBMIT_RUN_ID",
   "signed": true,
   "notarized": true,
   "package": "$package_name",
@@ -29,5 +31,5 @@ JSON
 echo "package_name=$package_name" >> "$GITHUB_OUTPUT"
 echo "package_sha=$package_sha" >> "$GITHUB_OUTPUT"
 echo "Created $package_name (SHA-256 $package_sha)."
-echo "Source Build Run ID: $BUILD_RUN_ID; Sign Run ID: $SIGN_RUN_ID; Notarize Run ID: $NOTARIZE_RUN_ID; Package Run ID: $GITHUB_RUN_ID"
+echo "Source Build Run ID: $BUILD_RUN_ID; Sign Run ID: $SIGN_RUN_ID; Notarize Submit Run ID: $NOTARIZE_SUBMIT_RUN_ID; Finalize Run ID: $NOTARIZE_FINALIZE_RUN_ID; Package Run ID: $GITHUB_RUN_ID"
 

@@ -32,7 +32,7 @@ jobs:
         shell: bash
         env:
           CONTEXT: ${{ inputs.context }}
-        run: bash .workflow-scripts/.github/scripts/common/parse-context.sh required:notarize_run_id
+        run: bash .workflow-scripts/.github/scripts/common/parse-context.sh required:notarize_finalize_run_id
       - name: Validate Run ID
         shell: bash
         run: bash .workflow-scripts/.github/scripts/package/validate-run-id.sh
@@ -41,7 +41,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
-          run-id: ${{ steps.context.outputs.notarize_run_id }}
+          run-id: ${{ steps.context.outputs.notarize_finalize_run_id }}
           pattern: llp-notarized-*
           path: ${{ runner.temp }}/llp-notarized-input
           merge-multiple: true
@@ -51,6 +51,8 @@ jobs:
         shell: bash
         env:
           EXPECTED_REPOSITORY: ${{ github.repository }}
+          NOTARIZE_FINALIZE_RUN_ID: ${{ steps.context.outputs.notarize_finalize_run_id }}
+          NOTARIZE_RUN_ID: ${{ steps.context.outputs.notarize_finalize_run_id }}
         run: bash .workflow-scripts/.github/scripts/package/verify-provenance-signature-and-notarization.sh
       - name: Create ZIP and checksum
         id: package
@@ -62,6 +64,7 @@ jobs:
           BUILD_NUMBER: ${{ steps.verify.outputs.build_number }}
           BUILD_RUN_ID: ${{ steps.verify.outputs.build_run_id }}
           SIGN_RUN_ID: ${{ steps.verify.outputs.sign_run_id }}
+          NOTARIZE_SUBMIT_RUN_ID: ${{ steps.verify.outputs.notarize_submit_run_id }}
         run: bash .workflow-scripts/.github/scripts/package/create-zip-and-checksum.sh
       - name: Upload Package Workflow artifact
         uses: actions/upload-artifact@v4

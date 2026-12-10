@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Extracted from .github/workflows/notarize.yml
+# Finalize an Accepted submission and prepare the Package-compatible artifact.
 set -euo pipefail
 fail() { echo "::error::$*"; exit 1; }
 [[ "${SUBMISSION_ID:-}" =~ ^[A-Za-z0-9-]+$ ]] || fail "Accepted Apple submission_id is missing or invalid; refusing to staple."
+[[ "${NOTARY_STATUS:-}" == Accepted ]] || fail "Apple status is not Accepted; refusing to staple."
 [[ -d "${APP_PATH:-}" ]] || fail "Verified app path is missing before stapling."
-xcrun stapler staple "$APP_PATH" || fail "Apple accepted notarization, but stapling the ticket to LLP.app failed."
+if ! xcrun stapler validate "$APP_PATH" >/dev/null 2>&1; then
+  xcrun stapler staple "$APP_PATH" || fail "Apple accepted notarization, but stapling the ticket to LLP.app failed."
+fi
 xcrun stapler validate "$APP_PATH" || fail "Stapled notarization ticket validation failed."
 codesign --verify --deep --strict --verbose=2 "$APP_PATH" || fail "App signature verification failed after stapling."
 spctl --assess --type execute --verbose=2 "$APP_PATH" || fail "Gatekeeper assessment failed after stapling."
@@ -19,9 +22,13 @@ data = {
     'build_run_id': os.environ['SOURCE_BUILD_RUN_ID'],
     'sign_run_id': os.environ['SIGN_RUN_ID'],
     'notarize_run_id': os.environ['GITHUB_RUN_ID'],
+    'notarize_finalize_run_id': os.environ['GITHUB_RUN_ID'],
+    'notarize_submit_run_id': os.environ['NOTARIZE_SUBMIT_RUN_ID'],
     'notary_submission_id': os.environ['SUBMISSION_ID'],
+    'notary_status': os.environ['NOTARY_STATUS'],
+    'submitted_at': os.environ['SUBMITTED_AT'],
     'repository': os.environ['GITHUB_REPOSITORY'],
-    'workflow': 'notarize',
+    'workflow': 'notarize-finalize',
     'identity': os.environ['IDENTITY'],
     'team_id': os.environ['TEAM_ID'],
     'notarized': True,

@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# Extracted from .github/workflows/notarize.yml
+# Submit without waiting for Apple's review and persist immutable source metadata.
 set -euo pipefail
 fail() { echo "::error::$*"; exit 1; }
-[[ -n "${NOTARY_PROFILE:-}" ]] || fail "NOTARY_PROFILE is required to authenticate with the runner Keychain."
+[[ "${NOTARY_PROFILE:-}" =~ ^[A-Za-z0-9._-]+$ ]] || fail "NOTARY_PROFILE must name a local Keychain profile."
 [[ -d "${WORK_DIR:-}" && -n "${APP_PATH:-}" && -d "$APP_PATH" ]] || fail "Notarization workspace or verified app path is missing."
+[[ -d "${ARTIFACT_DIR:-}" ]] || fail "Submission artifact directory is missing."
 submission_zip="$WORK_DIR/LLP-notarization-${GITHUB_RUN_ID}.zip"
 ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "$submission_zip" || fail "Could not create temporary ZIP for Apple notarization."
+zip_sha256="$(shasum -a 256 "$submission_zip" | awk '{print $1}')"
 set +e
-if xcrun notarytool submit "$submission_zip" --keychain-profile "$NOTARY_PROFILE" --wait --output-format json > "$WORK_DIR/notary-result.json" 2> "$WORK_DIR/notary-submit.stderr"; then
+if xcrun notarytool submit "$submission_zip" --keychain-profile "$NOTARY_PROFILE" --output-format json > "$WORK_DIR/notary-result.json" 2> "$WORK_DIR/notary-submit.stderr"; then
   submit_status=0
 else
   submit_status=$?
@@ -16,7 +18,7 @@ set -e
 submission_id="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("id", ""))' "$WORK_DIR/notary-result.json" 2>/dev/null || true)"
 status="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("status", ""))' "$WORK_DIR/notary-result.json" 2>/dev/null || true)"
 if [[ -n "$submission_id" ]]; then echo "submission_id=$submission_id" >> "$GITHUB_OUTPUT"; fi
-if [[ "$submit_status" -ne 0 || "$status" != Accepted ]]; then
+if [[ "$submit_status" -ne 0 || ! "$submission_id" =~ ^[A-Za-z0-9-]+$ ]]; then
   if [[ "$submit_status" -ne 0 ]]; then
     if grep -Eiq 'network|timed out|connection|could not connect|offline' "$WORK_DIR/notary-submit.stderr"; then
       echo "::error::Apple notarization submission failed because of a network error (exit=$submit_status)."
@@ -47,5 +49,29 @@ if [[ "$submit_status" -ne 0 || "$status" != Accepted ]]; then
   fi
   exit 1
 fi
-echo "Apple notarization accepted: $submission_id"
+export SUBMISSION_ID="$submission_id" SOURCE_ZIP_SHA256="$zip_sha256"
+python3 - "$ARTIFACT_DIR/notary-submission.json" <<'PY'
+import json, os, sys
+data = {
+    'submission_id': os.environ['SUBMISSION_ID'],
+    'sign_run_id': os.environ['SIGN_RUN_ID'],
+    'notarize_submit_run_id': os.environ['GITHUB_RUN_ID'],
+    'build_run_id': os.environ['SOURCE_BUILD_RUN_ID'],
+    'commit_sha': os.environ['COMMIT_SHA'],
+    'version': os.environ['VERSION'],
+    'build_number': os.environ['BUILD_NUMBER'],
+    'identity': os.environ['IDENTITY'],
+    'team_id': os.environ['TEAM_ID'],
+    'repository': os.environ['GITHUB_REPOSITORY'],
+    'workflow': 'notarize-submit',
+    'submitted_at': __import__('datetime').datetime.now(__import__('datetime').timezone.utc).isoformat(),
+    'source_zip_sha256': os.environ['SOURCE_ZIP_SHA256'],
+    'notarized': False,
+    'stapled': False,
+}
+with open(sys.argv[1], 'w', encoding='utf-8') as file:
+    json.dump(data, file, indent=2)
+    file.write('\n')
+PY
+echo "Apple received notarization submission $submission_id. Review may still be in progress."
 

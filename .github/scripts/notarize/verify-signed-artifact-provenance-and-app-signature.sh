@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Extracted from .github/workflows/notarize.yml
+# Shared signed-artifact verifier for Submit and Finalize workflows.
 set -euo pipefail
 fail() { echo "::error::$*"; exit 1; }
 [[ "${SIGN_RUN_ID:-}" =~ ^[0-9]+$ ]] || fail "sign_run_id must be a numeric GitHub Actions Run ID."
@@ -39,6 +39,12 @@ zips=()
 while IFS= read -r -d '' file; do zips+=("$file"); done < <(find "$(dirname "$metadata")" -type f -name '*-signed.zip' -print0)
 [[ ${#zips[@]} -eq 1 ]] || fail "Expected exactly one signed .app ZIP alongside metadata; found ${#zips[@]}."
 zip="${zips[0]}"
+if [[ -n "${SUBMISSION_METADATA:-}" ]]; then
+  [[ -f "$SUBMISSION_METADATA" ]] || fail "Notarization submission metadata is missing."
+  expected_sha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["source_zip_sha256"])' "$SUBMISSION_METADATA")"
+  actual_sha="$(shasum -a 256 "$zip" | awk '{print $1}')"
+  [[ "$actual_sha" == "$expected_sha" ]] || fail "Signed ZIP SHA-256 differs from the bytes submitted to Apple."
+fi
 mkdir -p "$WORK_DIR/unpacked"
 ditto -x -k "$zip" "$WORK_DIR/unpacked" || fail "Could not extract the signed app ZIP."
 apps=()

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Extracted from .github/workflows/notarize.yml
+# Shared signed-artifact downloader for Submit and Finalize workflows.
 set -euo pipefail
 fail() { echo "::error::$*" >&2; exit 1; }
 [[ "${SIGN_RUN_ID:-}" =~ ^[0-9]+$ ]] || fail "sign_run_id must be a numeric GitHub Actions Run ID."
