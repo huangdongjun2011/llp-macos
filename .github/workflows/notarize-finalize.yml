@@ -101,7 +101,7 @@ jobs:
           SUBMISSION_ID: ${{ steps.submission.outputs.submission_id }}
         run: |
           echo "::warning::Apple notarization $SUBMISSION_ID is still In Progress. No final artifact was created; rerun Finalize after review completes." >&2
-          exit 0
+          exit 1
 
       - name: Reject unsupported Apple status
         if: ${{ always() && steps.status.outputs.status != 'Accepted' && steps.status.outputs.status != 'In Progress' && steps.status.outputs.status != 'Invalid' && steps.status.outputs.status != 'Rejected' }}
