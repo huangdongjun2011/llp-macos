@@ -26,16 +26,21 @@ jobs:
           path: .workflow-scripts
           persist-credentials: false
 
-      - name: Parse and validate workflow context
+      - name: Parse workflow context
         id: context
         shell: bash
         env:
           CONTEXT: ${{ inputs.context }}
+        run: bash .workflow-scripts/.github/scripts/common/parse-context.sh required:notarize_submit_run_id required:notary_profile
+
+      - name: Validate parsed context
+        shell: bash
+        env:
+          NOTARY_PROFILE: ${{ steps.context.outputs.notary_profile }}
+          NOTARIZE_SUBMIT_RUN_ID: ${{ steps.context.outputs.notarize_submit_run_id }}
         run: |
-          bash .workflow-scripts/.github/scripts/common/parse-context.sh \
-            required:notarize_submit_run_id required:notary_profile
           [[ "$NOTARIZE_SUBMIT_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::notarize_submit_run_id must be a numeric GitHub Actions Run ID." >&2; exit 1; }
-          [[ "${NOTARY_PROFILE:-}" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::notary_profile must be a valid local Keychain profile name." >&2; exit 1; }
+          [[ "$NOTARY_PROFILE" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::notary_profile must be a valid local Keychain profile name." >&2; exit 1; }
           [[ -n "${APPLE_NOTARY_PROFILE:-}" && "$NOTARY_PROFILE" == "$APPLE_NOTARY_PROFILE" ]] || { echo "::error::Context notary_profile must match the runner's configured APPLE_NOTARY_PROFILE." >&2; exit 1; }
 
       - name: Initialize workspace
