@@ -31,15 +31,18 @@ jobs:
         shell: bash
         env:
           CONTEXT: ${{ inputs.context }}
-        run: bash .workflow-scripts/.github/scripts/common/parse-context.sh required:notarize_submit_run_id required:notary_profile
+        run: bash .workflow-scripts/.github/scripts/common/parse-context.sh required:notarize_submit_run_id required:submission_id required:notary_profile
 
       - name: Validate parsed context
         shell: bash
         env:
           NOTARY_PROFILE: ${{ steps.context.outputs.notary_profile }}
           NOTARIZE_SUBMIT_RUN_ID: ${{ steps.context.outputs.notarize_submit_run_id }}
+          SUBMISSION_ID: ${{ steps.context.outputs.submission_id }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           [[ "$NOTARIZE_SUBMIT_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::notarize_submit_run_id must be a numeric GitHub Actions Run ID." >&2; exit 1; }
+          [[ "$SUBMISSION_ID" =~ ^[A-Za-z0-9-]+$ ]] || { echo "::error::submission_id must be a valid Apple notarization submission ID." >&2; exit 1; }
           [[ "$NOTARY_PROFILE" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::notary_profile must be a valid local Keychain profile name." >&2; exit 1; }
           [[ -n "${APPLE_NOTARY_PROFILE:-}" && "$NOTARY_PROFILE" == "$APPLE_NOTARY_PROFILE" ]] || { echo "::error::Context notary_profile must match the runner's configured APPLE_NOTARY_PROFILE." >&2; exit 1; }
 
@@ -60,6 +63,7 @@ jobs:
           echo "artifact_dir=$work_dir/notarized-artifact" >> "$GITHUB_OUTPUT"
 
       - name: Download submission metadata
+        if: ${{ always() }}
         uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
@@ -78,10 +82,15 @@ jobs:
         id: submission
         shell: bash
         env:
+          SUBMISSION_ID: ${{ steps.context.outputs.submission_id }}
           SUBMISSION_ARTIFACT_DIR: ${{ steps.paths.outputs.submission_artifact_dir }}
           EXPECTED_REPOSITORY: ${{ github.repository }}
           NOTARIZE_SUBMIT_RUN_ID: ${{ steps.context.outputs.notarize_submit_run_id }}
-        run: bash .workflow-scripts/.github/scripts/notarize/read-submission-metadata.sh
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          bash .workflow-scripts/.github/scripts/notarize/read-submission-metadata.sh
+          ACTUAL_SUBMISSION_ID="$(sed -n 's/^submission_id=//p' "$GITHUB_OUTPUT" | tail -n 1)"
+          [[ "$ACTUAL_SUBMISSION_ID" == "$SUBMISSION_ID" ]] || { echo "::error::Submission ID in release context does not match submit artifact provenance." >&2; exit 1; }
 
       - name: Query Apple notarization status
         id: status
@@ -105,7 +114,7 @@ jobs:
         env:
           SUBMISSION_ID: ${{ steps.submission.outputs.submission_id }}
         run: |
-          echo "::warning::Apple notarization $SUBMISSION_ID is still In Progress. No final artifact was created; rerun Finalize after review completes." >&2
+          echo "::error::Apple notarization $SUBMISSION_ID is still In Progress. No final artifact was created; run continue again after Apple review completes." >&2
           exit 1
 
       - name: Reject unsupported Apple status
@@ -141,6 +150,7 @@ jobs:
         env:
           SIGNED_ARTIFACT_DIR: ${{ steps.paths.outputs.signed_artifact_dir }}
           EXPECTED_REPOSITORY: ${{ github.repository }}
+          SIGN_RUN_ID: ${{ steps.submission.outputs.sign_run_id }}
           EXPECTED_SIGN_RUN_ID: ${{ steps.submission.outputs.sign_run_id }}
           SUBMISSION_METADATA: ${{ steps.submission.outputs.metadata_path }}
           NOTARIZE_SUBMIT_RUN_ID: ${{ steps.context.outputs.notarize_submit_run_id }}
