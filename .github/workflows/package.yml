@@ -19,8 +19,8 @@ jobs:
     runs-on: [self-hosted, macOS, ARM64]
 
     env:
-      INPUT_DIR: ${{ runner.temp }}/llp-package-${{ github.run_id }}-${{ github.run_attempt }}/input
-      OUTPUT_DIR: ${{ runner.temp }}/llp-package-${{ github.run_id }}-${{ github.run_attempt }}/output
+      INPUT_DIR: ${{ github.workspace }}/.llp-package-${{ github.run_id }}-${{ github.run_attempt }}/input
+      OUTPUT_DIR: ${{ github.workspace }}/.llp-package-${{ github.run_id }}-${{ github.run_attempt }}/output
 
     steps:
       - name: Checkout workflow scripts
