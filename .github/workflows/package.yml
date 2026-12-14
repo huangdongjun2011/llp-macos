@@ -1,3 +1,4 @@
+
 name: Package LLP macOS installer
 
 on:
@@ -15,10 +16,12 @@ permissions:
 jobs:
   package:
     name: Verify and package notarized app
-    runs-on: self-hosted
+    runs-on: [self-hosted, macOS, ARM64]
+
     env:
-      INPUT_DIR: ${{ runner.temp }}/llp-notarized-input
-      OUTPUT_DIR: ${{ runner.temp }}/llp-package-output
+      INPUT_DIR: ${{ runner.temp }}/llp-package-${{ github.run_id }}-${{ github.run_attempt }}/input
+      OUTPUT_DIR: ${{ runner.temp }}/llp-package-${{ github.run_id }}-${{ github.run_attempt }}/output
+
     steps:
       - name: Checkout workflow scripts
         uses: actions/checkout@v4
@@ -33,9 +36,18 @@ jobs:
         env:
           CONTEXT: ${{ inputs.context }}
         run: bash .workflow-scripts/.github/scripts/common/parse-context.sh required:notarize_finalize_run_id
+
       - name: Validate Run ID
         shell: bash
+        env:
+          NOTARIZE_FINALIZE_RUN_ID: ${{ steps.context.outputs.notarize_finalize_run_id }}
+          NOTARIZE_RUN_ID: ${{ steps.context.outputs.notarize_finalize_run_id }}
         run: bash .workflow-scripts/.github/scripts/package/validate-run-id.sh
+
+      - name: Prepare workspace
+        shell: bash
+        run: mkdir -p "$INPUT_DIR" "$OUTPUT_DIR"
+
       - name: Download notarized app artifact
         uses: actions/download-artifact@v4
         with:
@@ -43,7 +55,7 @@ jobs:
           repository: ${{ github.repository }}
           run-id: ${{ steps.context.outputs.notarize_finalize_run_id }}
           pattern: llp-notarized-*
-          path: ${{ runner.temp }}/llp-notarized-input
+          path: ${{ env.INPUT_DIR }}
           merge-multiple: true
 
       - name: Verify provenance, signature, and notarization
@@ -54,6 +66,7 @@ jobs:
           NOTARIZE_FINALIZE_RUN_ID: ${{ steps.context.outputs.notarize_finalize_run_id }}
           NOTARIZE_RUN_ID: ${{ steps.context.outputs.notarize_finalize_run_id }}
         run: bash .workflow-scripts/.github/scripts/package/verify-provenance-signature-and-notarization.sh
+
       - name: Create ZIP and checksum
         id: package
         shell: bash
@@ -65,22 +78,33 @@ jobs:
           BUILD_RUN_ID: ${{ steps.verify.outputs.build_run_id }}
           SIGN_RUN_ID: ${{ steps.verify.outputs.sign_run_id }}
           NOTARIZE_SUBMIT_RUN_ID: ${{ steps.verify.outputs.notarize_submit_run_id }}
+          NOTARIZE_FINALIZE_RUN_ID: ${{ steps.context.outputs.notarize_finalize_run_id }}
+          NOTARIZE_RUN_ID: ${{ steps.context.outputs.notarize_finalize_run_id }}
         run: bash .workflow-scripts/.github/scripts/package/create-zip-and-checksum.sh
+
       - name: Upload Package Workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: llp-package-${{ steps.verify.outputs.version }}-${{ steps.verify.outputs.build_number }}
-          path: ${{ runner.temp }}/llp-package-output/
+          path: ${{ env.OUTPUT_DIR }}/
           if-no-files-found: error
           retention-days: 30
+          overwrite: true
 
       - name: Package summary
         if: success()
+        shell: bash
         env:
           PACKAGE_NAME: ${{ steps.package.outputs.package_name }}
           PACKAGE_SHA: ${{ steps.package.outputs.package_sha }}
           COMMIT_SHA: ${{ steps.verify.outputs.commit_sha }}
           VERSION: ${{ steps.verify.outputs.version }}
           BUILD_NUMBER: ${{ steps.verify.outputs.build_number }}
-        shell: bash
+          NOTARIZE_FINALIZE_RUN_ID: ${{ steps.context.outputs.notarize_finalize_run_id }}
         run: bash .workflow-scripts/.github/scripts/package/package-summary.sh
+
+      - name: Cleanup workspace
+        if: always()
+        shell: bash
+        run: |
+          rm -rf -- "$INPUT_DIR" "$OUTPUT_DIR"
