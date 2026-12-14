@@ -1,4 +1,5 @@
 name: Test LLP macOS app
+run-name: ${{ fromJSON(inputs.context).execution_id || 'Test LLP macOS app' }}
 
 on:
   workflow_dispatch:

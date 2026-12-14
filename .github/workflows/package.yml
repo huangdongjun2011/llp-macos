@@ -1,5 +1,6 @@
 
 name: Package LLP macOS installer
+run-name: ${{ fromJSON(inputs.context).execution_id || 'Package LLP macOS installer' }}
 
 on:
   workflow_dispatch:

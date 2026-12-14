@@ -1,4 +1,5 @@
 name: Finalize LLP notarization
+run-name: ${{ fromJSON(inputs.context).execution_id || 'Finalize LLP notarization' }}
 
 on:
   workflow_dispatch:

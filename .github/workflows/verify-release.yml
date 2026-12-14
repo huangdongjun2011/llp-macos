@@ -1,4 +1,5 @@
 name: Verify LLP GitHub Release
+run-name: ${{ fromJSON(inputs.context).execution_id || 'Verify LLP GitHub Release' }}
 
 on:
   workflow_dispatch:

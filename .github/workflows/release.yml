@@ -1,4 +1,5 @@
 name: Create LLP GitHub Draft Release
+run-name: ${{ fromJSON(inputs.context).execution_id || 'Create LLP GitHub Draft Release' }}
 
 on:
   workflow_dispatch:
