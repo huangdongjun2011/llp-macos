@@ -1,3 +1,4 @@
+
 name: Create LLP GitHub Draft Release
 run-name: ${{ fromJSON(inputs.context).execution_id || 'Create LLP GitHub Draft Release' }}
 
@@ -14,16 +15,20 @@ permissions:
   contents: write
 
 concurrency:
-  group: github-release-${{ github.ref }}
+  group: github-release-${{ fromJSON(inputs.context).version }}
   cancel-in-progress: false
 
 jobs:
   release:
     name: Verify package and create draft release
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      PACKAGE_ROOT: ${{ runner.temp }}/llp-package-${{ github.run_id }}-${{ github.run_attempt }}
+
     steps:
       - name: Checkout workflow scripts
         uses: actions/checkout@v4
@@ -37,41 +42,121 @@ jobs:
         shell: bash
         env:
           CONTEXT: ${{ inputs.context }}
-        run: bash .workflow-scripts/.github/scripts/common/parse-context.sh required:package_run_id required:version
+        run: |
+          bash .workflow-scripts/.github/scripts/common/parse-context.sh \
+            required:package_run_id \
+            required:version
+
       - name: Validate inputs
+        id: validate
         shell: bash
-        run: bash .workflow-scripts/.github/scripts/release/validate-inputs.sh
-      - name: Download Package Workflow artifact
+        env:
+          PACKAGE_RUN_ID: ${{ steps.context.outputs.package_run_id }}
+          VERSION: ${{ steps.context.outputs.version }}
+        run: |
+          bash .workflow-scripts/.github/scripts/release/validate-inputs.sh
+
+      - name: Resolve package artifact
+        id: artifact
+        shell: bash
+        env:
+          PACKAGE_RUN_ID: ${{ steps.context.outputs.package_run_id }}
+        run: |
+          set -euo pipefail
+
+          artifacts=$(gh api --paginate \
+            "repos/${GH_REPO}/actions/runs/${PACKAGE_RUN_ID}/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.expired == false) | .name' \
+            | grep '^llp-package-' || true)
+
+          count=$(printf '%s\n' "$artifacts" | grep -c . || true)
+
+          if [[ "$count" -ne 1 ]]; then
+            echo "::error::Expected exactly one package artifact, found ${count}."
+            exit 1
+          fi
+
+          echo "artifact_name=${artifacts}" >> "$GITHUB_OUTPUT"
+          echo "Resolved package artifact: ${artifacts}"
+
+      - name: Download package artifact
+        id: download
         uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
           run-id: ${{ steps.context.outputs.package_run_id }}
-          pattern: llp-package-*
-          path: ${{ runner.temp }}/llp-package
-          merge-multiple: true
+          name: ${{ steps.artifact.outputs.artifact_name }}
+          path: ${{ env.PACKAGE_ROOT }}
 
-      - name: Verify package provenance, SHA-256, signature, notarization, and tag
+      - name: Verify package and release tag
         id: verify
         shell: bash
         env:
-          PACKAGE_ROOT: ${{ runner.temp }}/llp-package
-        run: bash .workflow-scripts/.github/scripts/release/verify-package-provenance-sha-256-signature-notarization-and-tag.sh
-      - name: Create or safely resume Draft Release
+          PACKAGE_RUN_ID: ${{ steps.context.outputs.package_run_id }}
+          VERSION: ${{ steps.context.outputs.version }}
+        run: |
+          bash .workflow-scripts/.github/scripts/release/verify-package-provenance-sha-256-signature-notarization-and-tag.sh
+
+      - name: Create or safely resume draft release
         id: publish
         shell: bash
         env:
-          PACKAGE_ROOT: ${{ runner.temp }}/llp-package
+          VERSION: ${{ steps.context.outputs.version }}
           COMMIT_SHA: ${{ steps.verify.outputs.commit_sha }}
           PACKAGE_FILE: ${{ steps.verify.outputs.package_path }}
           PACKAGE_SHA: ${{ steps.verify.outputs.sha256 }}
-        run: bash .workflow-scripts/.github/scripts/release/create-or-safely-resume-draft-release.sh
-      - name: Publish summary
+        run: |
+          bash .workflow-scripts/.github/scripts/release/create-or-safely-resume-draft-release.sh
+
+      - name: Publish success summary
         if: success()
+        shell: bash
         env:
-          PACKAGE_ROOT: ${{ runner.temp }}/llp-package
+          VERSION: ${{ steps.context.outputs.version }}
           RELEASE_URL: ${{ steps.publish.outputs.release_url }}
           COMMIT_SHA: ${{ steps.verify.outputs.commit_sha }}
           PACKAGE_FILE: ${{ steps.verify.outputs.package_path }}
+        run: |
+          bash .workflow-scripts/.github/scripts/release/publish-summary.sh
+
+      - name: Publish failure summary
+        if: failure()
         shell: bash
-        run: bash .workflow-scripts/.github/scripts/release/publish-summary.sh
+        env:
+          VERSION: ${{ steps.context.outputs.version }}
+          PACKAGE_RUN_ID: ${{ steps.context.outputs.package_run_id }}
+          CONTEXT_STATUS: ${{ steps.context.outcome }}
+          VALIDATE_STATUS: ${{ steps.validate.outcome }}
+          ARTIFACT_STATUS: ${{ steps.artifact.outcome }}
+          DOWNLOAD_STATUS: ${{ steps.download.outcome }}
+          VERIFY_STATUS: ${{ steps.verify.outcome }}
+          PUBLISH_STATUS: ${{ steps.publish.outcome }}
+        run: |
+          set -euo pipefail
+
+          workflow_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+
+          {
+            echo "## Draft Release Failed"
+            echo ""
+            echo "- Version: ${VERSION:-unknown}"
+            echo "- Package Run ID: ${PACKAGE_RUN_ID:-unknown}"
+            echo "- Release Run ID: ${GITHUB_RUN_ID}"
+            echo "- Run Attempt: ${GITHUB_RUN_ATTEMPT}"
+            echo "- Workflow URL: ${workflow_url}"
+            echo ""
+            echo "### Step Status"
+            echo ""
+            echo "| Step | Status |"
+            echo "| --- | --- |"
+            echo "| Parse context | ${CONTEXT_STATUS:-unknown} |"
+            echo "| Validate inputs | ${VALIDATE_STATUS:-unknown} |"
+            echo "| Resolve artifact | ${ARTIFACT_STATUS:-unknown} |"
+            echo "| Download artifact | ${DOWNLOAD_STATUS:-unknown} |"
+            echo "| Verify package | ${VERIFY_STATUS:-unknown} |"
+            echo "| Create draft release | ${PUBLISH_STATUS:-unknown} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo "::error::Draft release failed for version ${VERSION:-unknown}."
+          echo "Workflow URL: ${workflow_url}"
