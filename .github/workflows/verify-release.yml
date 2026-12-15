@@ -18,8 +18,6 @@ jobs:
     name: Verify published Release assets
     runs-on: self-hosted
     env:
-      PACKAGE_DIR: ${{ runner.temp }}/llp-verify-package
-      RELEASE_DIR: ${{ runner.temp }}/llp-release-assets
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
@@ -53,6 +51,8 @@ jobs:
         id: verify
         shell: bash
         env:
+          PACKAGE_DIR: ${{ runner.temp }}/llp-verify-package
+          RELEASE_DIR: ${{ runner.temp }}/llp-release-assets
           EXPECTED_REPOSITORY: ${{ github.repository }}
         run: bash .workflow-scripts/.github/scripts/verify-release/verify-release-and-published-installer.sh
       - name: Complete verification report

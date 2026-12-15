@@ -24,7 +24,6 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      PACKAGE_ROOT: ${{ runner.temp }}/llp-package
     steps:
       - name: Checkout workflow scripts
         uses: actions/checkout@v4
@@ -55,11 +54,14 @@ jobs:
       - name: Verify package provenance, SHA-256, signature, notarization, and tag
         id: verify
         shell: bash
+        env:
+          PACKAGE_ROOT: ${{ runner.temp }}/llp-package
         run: bash .workflow-scripts/.github/scripts/release/verify-package-provenance-sha-256-signature-notarization-and-tag.sh
       - name: Create or safely resume Draft Release
         id: publish
         shell: bash
         env:
+          PACKAGE_ROOT: ${{ runner.temp }}/llp-package
           COMMIT_SHA: ${{ steps.verify.outputs.commit_sha }}
           PACKAGE_FILE: ${{ steps.verify.outputs.package_path }}
           PACKAGE_SHA: ${{ steps.verify.outputs.sha256 }}
@@ -67,6 +69,7 @@ jobs:
       - name: Publish summary
         if: success()
         env:
+          PACKAGE_ROOT: ${{ runner.temp }}/llp-package
           RELEASE_URL: ${{ steps.publish.outputs.release_url }}
           COMMIT_SHA: ${{ steps.verify.outputs.commit_sha }}
           PACKAGE_FILE: ${{ steps.verify.outputs.package_path }}
