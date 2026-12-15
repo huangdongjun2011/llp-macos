@@ -25,6 +25,13 @@ jobs:
         ref: ${{ fromJSON(inputs.context).commit_sha || github.sha }}
         persist-credentials: false
 
+    - name: Checkout workflow scripts
+      uses: actions/checkout@v4
+      with:
+        ref: ${{ github.sha }}
+        path: .workflow-scripts
+        persist-credentials: false
+
     - name: Parse workflow context
       id: context
       shell: bash
@@ -32,7 +39,7 @@ jobs:
       env:
         CONTEXT: ${{ inputs.context }}
       run: |
-        bash .github/scripts/common/parse-context.sh \
+        bash .workflow-scripts/.github/scripts/common/parse-context.sh \
           optional:commit_sha optional:version
 
     - name: Resolve source commit
@@ -40,7 +47,7 @@ jobs:
       shell: bash
       env:
         INPUT_SHA: ${{ steps.context.outputs.commit_sha }}
-      run: bash .github/scripts/build/resolve-source-commit.sh
+      run: bash .workflow-scripts/.github/scripts/build/resolve-source-commit.sh
       
     - name: Resolve version and build number
       id: metadata
@@ -48,14 +55,14 @@ jobs:
       env:
         INPUT_VERSION: ${{ steps.context.outputs.version }}
         SOURCE_SHA: ${{ steps.source.outputs.sha }}
-      run: bash .github/scripts/build/resolve-version-and-build-number.sh
+      run: bash .workflow-scripts/.github/scripts/build/resolve-version-and-build-number.sh
 
     - name: Build Release configuration
       shell: bash
       env:
         VERSION: ${{ steps.metadata.outputs.version }}
         BUILD_NUMBER: ${{ steps.metadata.outputs.build_number }}
-      run: bash .github/scripts/build/build-release-configuration.sh
+      run: bash .workflow-scripts/.github/scripts/build/build-release-configuration.sh
 
     - name: Save build metadata
       shell: bash
@@ -64,7 +71,7 @@ jobs:
         VERSION: ${{ steps.metadata.outputs.version }}
         BUILD_NUMBER: ${{ steps.metadata.outputs.build_number }}
         ARTIFACT_NAME: ${{ steps.metadata.outputs.artifact_name }}
-      run: bash .github/scripts/build/save-build-metadata.sh
+      run: bash .workflow-scripts/.github/scripts/build/save-build-metadata.sh
 
     - name: Upload build artifact
       uses: actions/upload-artifact@v4

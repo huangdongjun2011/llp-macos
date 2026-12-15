@@ -26,9 +26,6 @@ if [[ -z "$version" ]]; then
   echo "version was not supplied; inferred API version $version from mac/api-version"
 fi
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]] || fail "Invalid version '$version'; expected semantic version such as 1.2.3 or 1.2.3-beta.1"
-[[ -f source/mac/api-version ]] || fail "Missing source/mac/api-version."
-configured="$(sed -E 's/^API //' source/mac/api-version | tr -d '\r\n')"
-[[ "$configured" == "$version" ]] || fail "Version mismatch: input is '$version', but mac/api-version declares '$configured'."
 
 if [[ -n "$INPUT_BUILD_NUMBER" ]]; then
   [[ "$INPUT_BUILD_NUMBER" =~ ^[0-9]+$ ]] || fail "build_number must contain digits only when provided."

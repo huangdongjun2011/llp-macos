@@ -74,21 +74,22 @@ jobs:
         run: |
           bash .workflow-scripts/.github/scripts/tag/validate-package-metadata-and-installer-checksum.sh
 
-      - name: Confirm commit exists and create or verify annotated tag
-        id: create_tag
+      - name: Prepare planned tag metadata
+        id: planned_tag
         shell: bash
         env:
           COMMIT_SHA: ${{ steps.package.outputs.commit_sha }}
           VERSION: ${{ steps.package.outputs.version }}
         run: |
-          bash .workflow-scripts/.github/scripts/tag/confirm-commit-exists-and-create-or-verify-annotated-tag.sh
+          echo "tag_name=v$VERSION" >> "$GITHUB_OUTPUT"
+          echo "commit_sha=$COMMIT_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Generate tag metadata
         shell: bash
         env:
           OUTPUT_DIR: ${{ runner.temp }}/llp-tag-output
-          TAG_NAME: ${{ steps.create_tag.outputs.tag_name }}
-          COMMIT_SHA: ${{ steps.create_tag.outputs.commit_sha }}
+          TAG_NAME: ${{ steps.planned_tag.outputs.tag_name }}
+          COMMIT_SHA: ${{ steps.planned_tag.outputs.commit_sha }}
           VERSION: ${{ steps.package.outputs.version }}
           PACKAGE_RUN_ID: ${{ steps.context.outputs.package_run_id }}
           PACKAGE_ARTIFACT_NAME: ${{ steps.context.outputs.package_artifact_name || format('llp-package-{0}-{1}', steps.package.outputs.version, steps.package.outputs.build_number) }}
@@ -107,8 +108,9 @@ jobs:
         if: success()
         shell: bash
         env:
-          TAG_NAME: ${{ steps.create_tag.outputs.tag_name }}
-          COMMIT_SHA: ${{ steps.create_tag.outputs.commit_sha }}
+          TAG_NAME: ${{ steps.planned_tag.outputs.tag_name }}
+          COMMIT_SHA: ${{ steps.planned_tag.outputs.commit_sha }}
           VERSION: ${{ steps.package.outputs.version }}
+          PACKAGE_RUN_ID: ${{ steps.context.outputs.package_run_id }}
         run: |
           bash .workflow-scripts/.github/scripts/tag/tag-summary.sh

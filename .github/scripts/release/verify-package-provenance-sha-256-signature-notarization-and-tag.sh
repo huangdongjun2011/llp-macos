@@ -39,30 +39,38 @@ package="$PACKAGE_ROOT/$(python3 -c 'import json,sys; print(json.load(open(sys.a
 actual_sha="$(shasum -a 256 "$package" | awk '{print $1}')"
 expected_sha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["sha256"])' "$metadata")"
 [[ "$actual_sha" == "$expected_sha" ]] || fail "Package SHA-256 mismatch; the artifact may be incomplete or altered."
-case "$package" in
-  *.pkg)
-    pkgutil --check-signature "$package" || fail "Installer package signature verification failed."
-    xcrun stapler validate "$package" || fail "Installer package notarization ticket validation failed."
-    spctl --assess --type install --verbose=4 "$package" || fail "Gatekeeper rejected the signed/notarized installer."
-    ;;
-  *.dmg)
-    codesign --verify --deep --strict --verbose=2 "$package" || fail "Disk image signature verification failed."
-    xcrun stapler validate "$package" || fail "Disk image notarization ticket validation failed."
-    spctl --assess --type open --context context:primary-signature --verbose=4 "$package" || fail "Gatekeeper rejected the signed/notarized disk image."
-    ;;
-  *)
-    fail "Unsupported installer extension; Package Workflow must provide a signed, notarized .pkg or .dmg."
-    ;;
-esac
+[[ "$package" == *.zip ]] || fail "Package Workflow must provide an app ZIP."
+unpacked="$RUNNER_TEMP/llp-release-unpacked-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+mkdir -p "$unpacked"
+ditto -x -k "$package" "$unpacked" || fail "Could not extract the app ZIP."
+apps=()
+while IFS= read -r -d '' app; do apps+=("$app"); done < <(find "$unpacked" -type d -name '*.app' -prune -print0)
+[[ ${#apps[@]} -eq 1 ]] || fail "Expected exactly one app in the ZIP."
+app="${apps[0]}"
+codesign --verify --deep --strict --verbose=2 "$app" || fail "App signature verification failed."
+signature="$(codesign -dv --verbose=4 "$app" 2>&1)" || fail "Could not inspect app signature."
+[[ "$signature" == *'Authority=Developer ID Application:'* ]] || fail "App lacks a Developer ID signature."
+xcrun stapler validate "$app" || fail "App notarization ticket validation failed."
+spctl --assess --type execute --verbose=4 "$app" || fail "Gatekeeper rejected the app."
 shasum -a 256 "$package" > "$PACKAGE_ROOT/$(basename "$package").sha256"
 echo "package_path=$package" >> "$GITHUB_OUTPUT"
 echo "Verified signed and notarized installer: $(basename "$package") ($actual_sha)"
 
-git init release-repo
-git -C release-repo remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
-git -C release-repo fetch --no-tags origin "refs/tags/$GH_TAG:refs/tags/$GH_TAG" || fail "Required tag $GH_TAG does not exist or could not be fetched. Create it with the separate tag workflow first."
-tag_commit="$(git -C release-repo rev-parse "$GH_TAG^{commit}")"
+# The Release workflow is the first stage that creates or checks the tag.
 expected_commit="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["commit_sha"])' "$metadata")"
+tag_workspace="$RUNNER_TEMP/llp-release-tag-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+mkdir -p "$tag_workspace"
+(
+  cd "$tag_workspace"
+  COMMIT_SHA="$expected_commit" VERSION="$VERSION" PACKAGE_RUN_ID="$PACKAGE_RUN_ID" \
+    bash "$GITHUB_WORKSPACE/.workflow-scripts/.github/scripts/tag/confirm-commit-exists-and-create-or-verify-annotated-tag.sh"
+)
+
+release_repo="$tag_workspace/release-repo"
+git init "$release_repo"
+git -C "$release_repo" remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+git -C "$release_repo" fetch --no-tags origin "refs/tags/$GH_TAG:refs/tags/$GH_TAG" || fail "Required tag $GH_TAG does not exist or could not be fetched."
+tag_commit="$(git -C "$release_repo" rev-parse "$GH_TAG^{commit}")"
 [[ "$tag_commit" == "$expected_commit" ]] || fail "Tag $GH_TAG points to $tag_commit, but package metadata is for $expected_commit."
 echo "tag_commit=$tag_commit" >> "$GITHUB_OUTPUT"
 echo "Verified existing tag $GH_TAG -> $tag_commit"

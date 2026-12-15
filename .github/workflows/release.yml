@@ -21,13 +21,12 @@ concurrency:
 jobs:
   release:
     name: Verify package and create draft release
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 20
 
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      PACKAGE_ROOT: ${{ runner.temp }}/llp-package-${{ github.run_id }}-${{ github.run_attempt }}
 
     steps:
       - name: Checkout workflow scripts
@@ -87,12 +86,13 @@ jobs:
           repository: ${{ github.repository }}
           run-id: ${{ steps.context.outputs.package_run_id }}
           name: ${{ steps.artifact.outputs.artifact_name }}
-          path: ${{ env.PACKAGE_ROOT }}
+          path: ${{ runner.temp }}/llp-package-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Verify package and release tag
         id: verify
         shell: bash
         env:
+          PACKAGE_ROOT: ${{ runner.temp }}/llp-package-${{ github.run_id }}-${{ github.run_attempt }}
           PACKAGE_RUN_ID: ${{ steps.context.outputs.package_run_id }}
           VERSION: ${{ steps.context.outputs.version }}
         run: |
@@ -102,6 +102,7 @@ jobs:
         id: publish
         shell: bash
         env:
+          PACKAGE_ROOT: ${{ runner.temp }}/llp-package-${{ github.run_id }}-${{ github.run_attempt }}
           VERSION: ${{ steps.context.outputs.version }}
           COMMIT_SHA: ${{ steps.verify.outputs.commit_sha }}
           PACKAGE_FILE: ${{ steps.verify.outputs.package_path }}
@@ -115,6 +116,7 @@ jobs:
         env:
           VERSION: ${{ steps.context.outputs.version }}
           RELEASE_URL: ${{ steps.publish.outputs.release_url }}
+          PACKAGE_RUN_ID: ${{ steps.context.outputs.package_run_id }}
           COMMIT_SHA: ${{ steps.verify.outputs.commit_sha }}
           PACKAGE_FILE: ${{ steps.verify.outputs.package_path }}
         run: |

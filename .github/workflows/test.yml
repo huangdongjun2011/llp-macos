@@ -24,13 +24,20 @@ jobs:
           ref: ${{ fromJSON(inputs.context).commit_sha || github.sha }}
           persist-credentials: false
 
+      - name: Checkout workflow scripts
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: .workflow-scripts
+          persist-credentials: false
+
       - name: Parse workflow context
         id: context
         shell: bash
         env:
           CONTEXT: ${{ inputs.context }}
         run: |
-          bash .github/scripts/common/parse-context.sh \
+          bash .workflow-scripts/.github/scripts/common/parse-context.sh \
             optional:commit_sha \
             optional:version
 
@@ -41,7 +48,7 @@ jobs:
           EXPECTED_SHA: ${{ steps.context.outputs.commit_sha || github.sha }}
           INPUT_VERSION: ${{ steps.context.outputs.version }}
         run: |
-          bash .github/scripts/test/verify-checkout-and-record-version.sh
+          bash .workflow-scripts/.github/scripts/test/verify-checkout-and-record-version.sh
 
       - name: Discover test configuration and run tests
         id: tests
@@ -50,7 +57,7 @@ jobs:
           SOURCE_SHA: ${{ steps.metadata.outputs.sha }}
           VERSION: ${{ steps.metadata.outputs.version }}
         run: |
-          bash .github/scripts/test/discover-test-configuration-and-run-tests.sh
+          bash .workflow-scripts/.github/scripts/test/discover-test-configuration-and-run-tests.sh
 
       - name: Write test metadata
         if: always() && steps.metadata.outcome == 'success'
@@ -59,7 +66,7 @@ jobs:
           SOURCE_SHA: ${{ steps.metadata.outputs.sha }}
           VERSION: ${{ steps.metadata.outputs.version }}
         run: |
-          bash .github/scripts/test/write-test-metadata.sh
+          bash .workflow-scripts/.github/scripts/test/write-test-metadata.sh
 
       - name: Upload Xcode test results
         if: always()

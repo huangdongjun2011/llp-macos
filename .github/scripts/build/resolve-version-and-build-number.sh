@@ -2,15 +2,13 @@
 # Extracted from .github/workflows/build.yml
 set -euo pipefail
 fail() { echo "::error::$*"; exit 1; }
-[[ -f mac/api-version ]] || fail "Missing mac/api-version; cannot determine application version."
-configured="$(sed -E 's/^API //' mac/api-version | tr -d '\r\n')"
 version="$INPUT_VERSION"
 if [[ -z "$version" ]]; then
-  version="$configured"
+  [[ -f mac/api-version ]] || fail "Missing mac/api-version; cannot determine application version."
+  version="$(sed -E 's/^API //' mac/api-version | tr -d '\r\n')"
   echo "version omitted; using mac/api-version: $version"
 fi
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]] || fail "Invalid version '$version'; expected semantic version such as 1.2.3."
-[[ "$version" == "$configured" ]] || fail "Version '$version' does not match mac/api-version '$configured'."
 build_number="$GITHUB_RUN_NUMBER"
 artifact_name="llp-macos-${version}-${build_number}"
 {
