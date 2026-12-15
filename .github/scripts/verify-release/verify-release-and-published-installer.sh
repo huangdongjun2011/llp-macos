@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Extracted from .github/workflows/verify-release.yml
 set -uo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/../common/release-api.sh"
 fail() {
   echo "::error::$*"
   echo "| Failure | $* |" >> "$GITHUB_STEP_SUMMARY"
@@ -58,10 +59,11 @@ TAG="v$VERSION"
 check "Package metadata from Run ID $PACKAGE_RUN_ID"
 
 release_json="$RUNNER_TEMP/verify-release-${GITHUB_RUN_ID}.json"
-gh release view "$TAG" --json url,isDraft,isPrerelease,tagName,assets > "$release_json" || fail "GitHub Release $TAG does not exist or cannot be read."
-RELEASE_URL="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("url", ""))' "$release_json")"
-RELEASE_DRAFT="$(python3 -c 'import json,sys; print(str(json.load(open(sys.argv[1])).get("isDraft", False)).lower())' "$release_json")"
-RELEASE_TAG="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("tagName", ""))' "$release_json")"
+find_release "$TAG" > "$release_json" || fail "Could not query GitHub Releases for $TAG."
+[[ "$(cat "$release_json")" != null ]] || fail "GitHub Release $TAG was not found."
+RELEASE_URL="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("html_url", ""))' "$release_json")"
+RELEASE_DRAFT="$(python3 -c 'import json,sys; print(str(json.load(open(sys.argv[1])).get("draft", False)).lower())' "$release_json")"
+RELEASE_TAG="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("tag_name", ""))' "$release_json")"
 [[ "$RELEASE_TAG" == "$TAG" ]] || fail "Release tag mismatch: expected $TAG, got $RELEASE_TAG."
 {
   echo "release_url=$RELEASE_URL"
@@ -92,7 +94,8 @@ PY
 [[ "$asset_check" == ok ]] || fail "Release asset listing verification failed."
 check "Release contains $PACKAGE_NAME and $PACKAGE_NAME.sha256"
 
-gh release download "$TAG" --repo "$GH_REPO" --pattern "$PACKAGE_NAME" --pattern "$PACKAGE_NAME.sha256" --dir "$RELEASE_DIR" || fail "Could not download the actual installer and checksum from GitHub Release."
+download_release_asset "$release_json" "$PACKAGE_NAME" "$RELEASE_DIR/$PACKAGE_NAME" || fail "Could not download the Release installer."
+download_release_asset "$release_json" "$PACKAGE_NAME.sha256" "$RELEASE_DIR/$PACKAGE_NAME.sha256" || fail "Could not download the Release checksum."
 [[ -s "$RELEASE_DIR/$PACKAGE_NAME" ]] || fail "Downloaded Release installer is empty or missing."
 published_sha="$(shasum -a 256 "$RELEASE_DIR/$PACKAGE_NAME" | awk '{print $1}')"
 [[ "$published_sha" == "$EXPECTED_SHA" ]] || fail "Published ZIP SHA-256 $published_sha does not match Package metadata $EXPECTED_SHA."

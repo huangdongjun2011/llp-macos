@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
 # Extracted from .github/workflows/release.yml
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/../common/release-api.sh"
 fail() { echo "::error::$*"; exit 1; }
 checksum_file="$PACKAGE_ROOT/$(basename "$PACKAGE_FILE").sha256"
 release_json="$RUNNER_TEMP/release-${GITHUB_RUN_ID}.json"
-if gh release view "$GH_TAG" --json url,isDraft,assets,tagName > "$release_json" 2>/dev/null; then
-  existing_tag="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("tagName", ""))' "$release_json")"
+find_release "$GH_TAG" > "$release_json" || fail "Could not query GitHub Releases."
+if [[ "$(cat "$release_json")" != null ]]; then
+  existing_tag="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("tag_name", ""))' "$release_json")"
   [[ "$existing_tag" == "$GH_TAG" ]] || fail "Existing Release tag does not match requested tag."
-  is_draft="$(python3 -c 'import json,sys; print(str(json.load(open(sys.argv[1])).get("isDraft", False)).lower())' "$release_json")"
+  is_draft="$(python3 -c 'import json,sys; print(str(json.load(open(sys.argv[1])).get("draft", False)).lower())' "$release_json")"
   echo "Found existing release; checking its assets for a safe retry."
 else
   gh release create "$GH_TAG" --draft --verify-tag --title "LLP $VERSION" --generate-notes || fail "Could not create Draft Release for $GH_TAG. Verify tag permissions and release state."
-  gh release view "$GH_TAG" --json url,isDraft,assets,tagName > "$release_json" || fail "Draft Release was created but could not be read back."
+  find_release "$GH_TAG" > "$release_json" || fail "Draft Release was created but could not be read back."
+  [[ "$(cat "$release_json")" != null ]] || fail "Draft Release was not found after creation."
   is_draft=true
 fi
 
@@ -20,23 +23,24 @@ upload_missing_asset() {
   name="$(basename "$file")"
   existing_name="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(next((a.get("name", "") for a in d.get("assets",[]) if a.get("name")==sys.argv[2]), ""))' "$release_json" "$name")"
   if [[ -n "$existing_name" ]]; then
-    mkdir -p "$RUNNER_TEMP/existing-assets"
-    gh release download "$GH_TAG" --repo "$GH_REPO" --pattern "$name" --dir "$RUNNER_TEMP/existing-assets" >/dev/null || fail "Could not verify existing Release asset $name."
-    existing_sha="$(shasum -a 256 "$RUNNER_TEMP/existing-assets/$name" | awk '{print $1}')"
+    local asset_dir
+    asset_dir="$(mktemp -d "$RUNNER_TEMP/llp-existing-assets.XXXXXX")"
+    download_release_asset "$release_json" "$name" "$asset_dir/$name" || fail "Could not verify existing Release asset $name."
+    existing_sha="$(shasum -a 256 "$asset_dir/$name" | awk '{print $1}')"
     local_sha="$(shasum -a 256 "$file" | awk '{print $1}')"
     [[ "$existing_sha" == "$local_sha" ]] || fail "Release already contains $name with different content; refusing to overwrite it."
     echo "Existing asset verified unchanged: $name"
   else
     [[ "$is_draft" == true ]] || fail "Published Release is missing asset $name; refusing to modify a public release during retry."
-    gh release upload "$GH_TAG" "$file" --repo "$GH_REPO" || fail "Could not upload Release asset $name."
+    upload_release_asset "$release_json" "$file" || fail "Could not upload Release asset $name."
     echo "Uploaded Release asset: $name"
   fi
 }
 upload_missing_asset "$PACKAGE_FILE"
 upload_missing_asset "$checksum_file"
 
-gh release view "$GH_TAG" --json url,isDraft,assets,tagName > "$release_json" || fail "Release final verification failed."
-release_url="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["url"])' "$release_json")"
+find_release "$GH_TAG" > "$release_json" || fail "Release final verification failed."
+release_url="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["html_url"])' "$release_json")"
 [[ -n "$release_url" ]] || fail "Release URL was not returned."
 echo "release_url=$release_url" >> "$GITHUB_OUTPUT"
 echo "Draft Release ready: $release_url"
