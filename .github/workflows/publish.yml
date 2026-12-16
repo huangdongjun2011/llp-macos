@@ -1,0 +1,48 @@
+name: Publish LLP GitHub Release
+run-name: ${{ fromJSON(inputs.context).execution_id || 'Publish LLP GitHub Release' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      context:
+        description: "JSON context for this release task"
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: github-release-${{ fromJSON(inputs.context).version }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    outputs:
+      release_url: ${{ steps.publish.outputs.release_url }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Checkout workflow scripts
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: .workflow-scripts
+          persist-credentials: false
+
+      - name: Parse workflow context
+        shell: bash
+        env:
+          CONTEXT: ${{ inputs.context }}
+        run: |
+          bash .workflow-scripts/.github/scripts/common/parse-context.sh \
+            required:version required:commit_sha required:task_id \
+            required:package_run_id required:release_run_id required:verify_release_run_id
+
+      - name: Publish verified Release
+        id: publish
+        shell: bash
+        run: bash .workflow-scripts/.github/scripts/publish/publish-verified-release.sh

@@ -2,6 +2,7 @@
 # Extracted from .github/workflows/verify-release.yml
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../common/release-api.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../common/installer-dmg.sh"
 fail() {
   echo "::error::$*"
   echo "| Failure | $* |" >> "$GITHUB_STEP_SUMMARY"
@@ -19,7 +20,7 @@ while IFS= read -r -d '' file; do metadata_files+=("$file"); done < <(find "$PAC
 [[ ${#metadata_files[@]} -eq 1 ]] || fail "Expected exactly one package-metadata.json; found ${#metadata_files[@]}."
 metadata="${metadata_files[0]}"
 python3 - "$metadata" "$PACKAGE_RUN_ID" "$EXPECTED_REPOSITORY" <<'PY'
-import json, os, re, sys
+import json, re, sys
 path, run_id, repository = sys.argv[1:]
 with open(path, encoding='utf-8') as file:
     data = json.load(file)
@@ -29,10 +30,10 @@ if data.get('repository') != repository or data.get('workflow') != 'package': er
 if not re.fullmatch(r'[0-9a-f]{40}', str(data.get('commit_sha', ''))): errors.append('invalid Commit SHA')
 if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?', str(data.get('version', ''))): errors.append('invalid Version')
 if not str(data.get('build_number', '')).isdigit(): errors.append('invalid Build Number')
-if data.get('signed') is not True or data.get('notarized') is not True: errors.append('package not marked signed and notarized')
+if any(data.get(key) is not True for key in ('signed', 'notarized', 'stapled')): errors.append('package not marked signed, notarized and stapled')
 if not re.fullmatch(r'[0-9a-f]{64}', str(data.get('sha256', ''))): errors.append('invalid package SHA-256')
 package = data.get('package', '')
-if package != os.path.basename(package) or package != f"LLP-{data.get('version')}-macos.zip": errors.append('unexpected package filename')
+if data.get('package_format') != 'dmg' or package != f"LLP-{data.get('version')}.dmg": errors.append('unexpected installer filename or format; expected a DMG')
 for key in ('build_run_id', 'sign_run_id', 'notarize_run_id'):
     if not str(data.get(key, '')).isdigit(): errors.append(f'missing {key}')
 if errors:
@@ -72,61 +73,62 @@ RELEASE_TAG="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).g
 } >> "$GITHUB_OUTPUT"
 check "Release exists: $RELEASE_URL"
 
-git init release-repo
-git -C release-repo remote add origin "https://github.com/$GH_REPO.git"
-gh auth setup-git
-git -C release-repo fetch --no-tags origin "refs/tags/$TAG:refs/tags/$TAG" || fail "Release tag $TAG is missing from the repository."
-actual_tag_commit="$(git -C release-repo rev-parse "$TAG^{commit}")"
+actual_tag_commit="$(release_tag_commit "$TAG")" || fail "Could not resolve Release tag $TAG to a commit."
 [[ "$actual_tag_commit" == "$COMMIT_SHA" ]] || fail "Tag $TAG points to $actual_tag_commit, expected package commit $COMMIT_SHA."
 check "Tag $TAG points to expected Commit SHA $COMMIT_SHA"
 
-asset_check="$(python3 - "$release_json" "$PACKAGE_NAME" <<'PY'
-import json, sys
-release, package = sys.argv[1:]
-names = {asset.get('name') for asset in json.load(open(release)).get('assets', [])}
-expected = {package, package + '.sha256'}
-missing = sorted(expected - names)
-if missing:
-    raise SystemExit('missing Release assets: ' + ', '.join(missing))
-print('ok')
-PY
-)" || fail "Release is missing the expected ZIP installer or SHA-256 sidecar."
-[[ "$asset_check" == ok ]] || fail "Release asset listing verification failed."
+installer_assets "$release_json" "$PACKAGE_NAME" > "$RELEASE_DIR/assets.json" ||
+  fail "Release must contain exactly the uploaded DMG installer and checksum assets."
 check "Release contains $PACKAGE_NAME and $PACKAGE_NAME.sha256"
 
 download_release_asset "$release_json" "$PACKAGE_NAME" "$RELEASE_DIR/$PACKAGE_NAME" || fail "Could not download the Release installer."
 download_release_asset "$release_json" "$PACKAGE_NAME.sha256" "$RELEASE_DIR/$PACKAGE_NAME.sha256" || fail "Could not download the Release checksum."
 [[ -s "$RELEASE_DIR/$PACKAGE_NAME" ]] || fail "Downloaded Release installer is empty or missing."
 published_sha="$(shasum -a 256 "$RELEASE_DIR/$PACKAGE_NAME" | awk '{print $1}')"
-[[ "$published_sha" == "$EXPECTED_SHA" ]] || fail "Published ZIP SHA-256 $published_sha does not match Package metadata $EXPECTED_SHA."
+[[ "$published_sha" == "$EXPECTED_SHA" ]] || fail "Published DMG SHA-256 $published_sha does not match Package metadata $EXPECTED_SHA."
 sidecar_sha="$(awk 'NR==1 {print $1}' "$RELEASE_DIR/$PACKAGE_NAME.sha256")"
 [[ "$sidecar_sha" == "$EXPECTED_SHA" ]] || fail "Published SHA-256 sidecar does not match Package metadata."
-check "Downloaded Release ZIP SHA-256 matches metadata: $published_sha"
+check "Downloaded Release DMG SHA-256 matches metadata: $published_sha"
 check "Published SHA-256 sidecar matches metadata"
 
-mkdir -p "$RUNNER_TEMP/verify-release-unpacked"
-ditto -x -k "$RELEASE_DIR/$PACKAGE_NAME" "$RUNNER_TEMP/verify-release-unpacked" || fail "Could not extract the published installer ZIP."
-apps=()
-while IFS= read -r -d '' app; do apps+=("$app"); done < <(find "$RUNNER_TEMP/verify-release-unpacked" -type d -name '*.app' -print0)
-[[ ${#apps[@]} -eq 1 ]] || fail "Expected exactly one .app in the published ZIP; found ${#apps[@]}."
-app="${apps[0]}"
-app_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist" 2>/dev/null)" || fail "Published app Info.plist has no CFBundleShortVersionString."
-app_build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist" 2>/dev/null)" || fail "Published app Info.plist has no CFBundleVersion."
-[[ "$app_version" == "$VERSION" ]] || fail "App version $app_version does not match package metadata $VERSION."
-[[ "$app_build" == "$BUILD_NUMBER" ]] || fail "App build number $app_build does not match package metadata $BUILD_NUMBER."
-check "App version and Build Number match metadata ($app_version / $app_build)"
+verify_released_app() {
+  local app="$1" app_version app_build signature signer team
+  app_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist" 2>/dev/null)" || fail "Published app Info.plist has no CFBundleShortVersionString."
+  app_build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist" 2>/dev/null)" || fail "Published app Info.plist has no CFBundleVersion."
+  [[ "$app_version" == "$VERSION" ]] || fail "App version $app_version does not match package metadata $VERSION."
+  [[ "$app_build" == "$BUILD_NUMBER" ]] || fail "App build number $app_build does not match package metadata $BUILD_NUMBER."
+  check "App version and Build Number match metadata ($app_version / $app_build)"
 
-codesign --verify --deep --strict --verbose=2 "$app" || fail "Published app code signature verification failed."
-signature="$(codesign -dv --verbose=4 "$app" 2>&1)" || fail "Could not inspect published app signature."
-signer="$(printf '%s\n' "$signature" | sed -n 's/^Authority=//p' | head -n 1)"
-team="$(printf '%s\n' "$signature" | sed -n 's/^TeamIdentifier=//p' | head -n 1)"
-[[ "$signer" == "Developer ID Application:"* ]] || fail "Published app is not signed with a Developer ID Application certificate."
-[[ -n "$team" && "$team" != "not set" ]] || fail "Published app signature has no TeamIdentifier."
-check "codesign Developer ID signature valid ($signer; Team $team)"
-spctl --assess --type execute --verbose=4 "$app" || fail "Gatekeeper spctl assessment failed for published app."
-check "spctl Gatekeeper assessment accepted"
-xcrun stapler validate "$app" || fail "Published app does not have a valid stapled notarization ticket."
-check "Apple stapler ticket validates"
+  verify_installer_signature "$app" || fail "Published app signature or stapled ticket verification failed."
+  signature="$(codesign -dv --verbose=4 "$app" 2>&1)" || fail "Could not inspect published app signature."
+  signer="$(printf '%s\n' "$signature" | sed -n 's/^Authority=//p' | sed -n '1p')"
+  team="$(printf '%s\n' "$signature" | sed -n 's/^TeamIdentifier=//p' | sed -n '1p')"
+  [[ "$signer" == "Developer ID Application:"* ]] || fail "Published app is not signed with a Developer ID Application certificate."
+  [[ -n "$team" && "$team" != "not set" ]] || fail "Published app signature has no TeamIdentifier."
+  check "codesign Developer ID signature valid ($signer; Team $team)"
+  spctl --assess --type execute --verbose=4 "$app" || fail "Gatekeeper spctl assessment failed for published app."
+  check "spctl Gatekeeper assessment accepted"
+  check "Apple stapler ticket validates"
+}
+with_installer_app "$RELEASE_DIR/$PACKAGE_NAME" verify_released_app ||
+  fail "Could not verify the downloaded release DMG."
+
+# Record the exact Release and asset IDs inspected by this workflow attempt.
+sidecar_digest="$(shasum -a 256 "$RELEASE_DIR/$PACKAGE_NAME.sha256" | awk '{print $1}')" ||
+  fail "Could not hash the verified checksum asset."
+jq -n --arg repository "$GH_REPO" --arg task_id "$TASK_ID" \
+  --arg package_run_id "$PACKAGE_RUN_ID" --arg release_run_id "$RELEASE_RUN_ID" \
+  --arg verify_release_run_id "$GITHUB_RUN_ID" --arg run_attempt "$GITHUB_RUN_ATTEMPT" \
+  --arg version "$VERSION" --arg tag "$TAG" --arg commit_sha "$COMMIT_SHA" \
+  --arg package_sha256 "$published_sha" --arg sidecar_sha256 "$sidecar_digest" \
+  --slurpfile release "$release_json" --slurpfile assets "$RELEASE_DIR/assets.json" \
+  '{repository: $repository, task_id: $task_id, package_run_id: $package_run_id,
+    release_run_id: $release_run_id, verify_release_run_id: $verify_release_run_id,
+    run_attempt: $run_attempt, version: $version, tag: $tag, commit_sha: $commit_sha,
+    release_id: $release[0].id, assets: $assets[0],
+    package_sha256: $package_sha256, sidecar_sha256: $sidecar_sha256}' \
+  > "$RELEASE_DIR/verified-release.json" || fail "Could not write the Release verification record."
+
 
 {
   echo "package_sha256=$published_sha"

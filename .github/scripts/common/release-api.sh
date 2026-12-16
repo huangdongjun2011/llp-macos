@@ -52,3 +52,26 @@ print(assets[0]["id"])
 ' "$release_json" "$name")" || return 1
   gh api --method DELETE "repos/$GH_REPO/releases/assets/$asset_id" >/dev/null
 }
+
+# Resolve both lightweight and annotated tags using a fresh work directory.
+release_tag_commit() (
+  local tag="$1" repo
+  repo="$(mktemp -d "${RUNNER_TEMP}/llp-tag.XXXXXX")" || exit 1
+  trap 'rm -rf "$repo"' EXIT
+  git -C "$repo" init --quiet >&2 &&
+    git -C "$repo" remote add origin "https://github.com/$GH_REPO.git" &&
+    git -C "$repo" -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+      fetch --quiet --no-tags origin "refs/tags/$tag:refs/tags/$tag" &&
+    git -C "$repo" rev-parse --verify "refs/tags/$tag^{commit}"
+)
+
+installer_assets() {
+  local release_json="$1" package="$2"
+  jq -ce --arg package "$package" '
+    .assets | sort_by(.name)
+    | select(map(.name) == [$package, ($package + ".sha256")])
+    | select(all(.[]; .state == "uploaded" and (.id | type == "number")
+                    and (.size | type == "number" and . > 0)))
+    | map({id, name, size})
+  ' "$release_json"
+}

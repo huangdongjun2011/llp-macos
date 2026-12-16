@@ -3,13 +3,18 @@
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../common/release-api.sh"
 fail() { echo "::error::$*"; exit 1; }
-checksum_file="$PACKAGE_ROOT/$(basename "$PACKAGE_FILE").sha256"
+package_name="$(basename "$PACKAGE_FILE")"
+checksum_file="$PACKAGE_ROOT/$package_name.sha256"
 release_json="$RUNNER_TEMP/release-${GITHUB_RUN_ID}.json"
 find_release "$GH_TAG" > "$release_json" || fail "Could not query GitHub Releases."
 if [[ "$(cat "$release_json")" != null ]]; then
   existing_tag="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("tag_name", ""))' "$release_json")"
   [[ "$existing_tag" == "$GH_TAG" ]] || fail "Existing Release tag does not match requested tag."
   is_draft="$(python3 -c 'import json,sys; print(str(json.load(open(sys.argv[1])).get("draft", False)).lower())' "$release_json")"
+  jq -e --arg package "$package_name" '
+    all(.assets[]; .name == $package or .name == ($package + ".sha256"))
+  ' "$release_json" >/dev/null ||
+    fail "Release $GH_TAG has assets other than the expected DMG and checksum. Resolve the existing assets before retrying."
   echo "Found existing release; checking its assets for a safe retry."
 else
   gh release create "$GH_TAG" --draft --verify-tag --title "LLP $VERSION" --generate-notes || fail "Could not create Draft Release for $GH_TAG. Verify tag permissions and release state."
@@ -46,6 +51,8 @@ upload_missing_asset "$PACKAGE_FILE"
 upload_missing_asset "$checksum_file"
 
 find_release "$GH_TAG" > "$release_json" || fail "Release final verification failed."
+installer_assets "$release_json" "$package_name" >/dev/null ||
+  fail "Release must contain the uploaded DMG installer and checksum."
 release_url="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["html_url"])' "$release_json")"
 [[ -n "$release_url" ]] || fail "Release URL was not returned."
 echo "release_url=$release_url" >> "$GITHUB_OUTPUT"

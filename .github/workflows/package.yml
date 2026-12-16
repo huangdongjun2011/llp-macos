@@ -68,7 +68,7 @@ jobs:
           NOTARIZE_RUN_ID: ${{ steps.context.outputs.notarize_finalize_run_id }}
         run: bash .workflow-scripts/.github/scripts/package/verify-provenance-signature-and-notarization.sh
 
-      - name: Create ZIP and checksum
+      - name: Create and verify DMG and checksum
         id: package
         shell: bash
         env:
@@ -81,7 +81,7 @@ jobs:
           NOTARIZE_SUBMIT_RUN_ID: ${{ steps.verify.outputs.notarize_submit_run_id }}
           NOTARIZE_FINALIZE_RUN_ID: ${{ steps.context.outputs.notarize_finalize_run_id }}
           NOTARIZE_RUN_ID: ${{ steps.context.outputs.notarize_finalize_run_id }}
-        run: bash .workflow-scripts/.github/scripts/package/create-zip-and-checksum.sh
+        run: bash .workflow-scripts/.github/scripts/package/create-dmg-and-checksum.sh
 
       - name: Upload Package Workflow artifact
         uses: actions/upload-artifact@v4

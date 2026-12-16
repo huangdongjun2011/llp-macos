@@ -5,7 +5,7 @@ fail() { echo "::error::$*"; exit 1; }
 metadata="$PACKAGE_DIR/package-metadata.json"
 [[ -f "$metadata" ]] || fail "Package artifact is missing package-metadata.json."
 python3 - "$metadata" "$PACKAGE_RUN_ID" "$EXPECTED_REPOSITORY" <<'PY'
-import json, os, re, sys
+import json, re, sys
 path, run_id, repository = sys.argv[1:]
 with open(path, encoding='utf-8') as file:
     data = json.load(file)
@@ -20,11 +20,11 @@ if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?', str(versio
     raise SystemExit('::error::Package metadata contains an invalid Version.')
 if not str(data.get('build_number', '')).isdigit():
     raise SystemExit('::error::Package metadata contains an invalid Build Number.')
-if data.get('signed') is not True or data.get('notarized') is not True:
-    raise SystemExit('::error::Package metadata does not confirm signing and notarization.')
+if any(data.get(key) is not True for key in ('signed', 'notarized', 'stapled')):
+    raise SystemExit('::error::Package metadata does not confirm signing, notarization and stapling.')
 filename = data.get('package')
-if not isinstance(filename, str) or filename != os.path.basename(filename) or filename != f'LLP-{version}-macos.zip':
-    raise SystemExit('::error::Package metadata has an unexpected installer filename.')
+if data.get('package_format') != 'dmg' or filename != f'LLP-{version}.dmg':
+    raise SystemExit('::error::Package metadata has an unexpected installer filename or format. Expected an LLP DMG.')
 digest = data.get('sha256', '')
 if not re.fullmatch(r'[0-9a-f]{64}', str(digest)):
     raise SystemExit('::error::Package metadata contains an invalid SHA-256.')
