@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Extracted from .github/workflows/tag.yml
 set -euo pipefail
-source "$(dirname "\${BASH_SOURCE[0]}")/../common/release-api.sh"
+source "$(dirname "$0")/../common/release-api.sh"
 fail() { echo "::error::$*"; exit 1; }
 tag="v$VERSION"
 gh api "repos/$GH_REPO/commits/$COMMIT_SHA" --jq '.sha' > "$RUNNER_TEMP/verified-commit.txt" || fail "Commit $COMMIT_SHA does not exist in $GH_REPO."
