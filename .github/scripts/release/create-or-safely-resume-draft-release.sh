@@ -28,8 +28,14 @@ upload_missing_asset() {
     download_release_asset "$release_json" "$name" "$asset_dir/$name" || fail "Could not verify existing Release asset $name."
     existing_sha="$(shasum -a 256 "$asset_dir/$name" | awk '{print $1}')"
     local_sha="$(shasum -a 256 "$file" | awk '{print $1}')"
-    [[ "$existing_sha" == "$local_sha" ]] || fail "Release already contains $name with different content; refusing to overwrite it."
-    echo "Existing asset verified unchanged: $name"
+    if [[ "$existing_sha" == "$local_sha" ]]; then
+      echo "Existing asset verified unchanged: $name"
+    else
+      [[ "$is_draft" == true ]] || fail "Published Release already contains $name with different content; refusing to overwrite it."
+      delete_release_asset "$release_json" "$name" || fail "Could not remove outdated Draft Release asset $name."
+      upload_release_asset "$release_json" "$file" || fail "Could not replace Draft Release asset $name."
+      echo "Replaced outdated Draft Release asset: $name"
+    fi
   else
     [[ "$is_draft" == true ]] || fail "Published Release is missing asset $name; refusing to modify a public release during retry."
     upload_release_asset "$release_json" "$file" || fail "Could not upload Release asset $name."

@@ -40,3 +40,15 @@ print(url + "?name=" + quote(os.path.basename(sys.argv[2]), safe=""))
 ' "$release_json" "$file")" || return 1
   gh api --method POST "$url" --input "$file" -H 'Content-Type: application/octet-stream' >/dev/null
 }
+
+delete_release_asset() {
+  local release_json="$1" name="$2" asset_id
+  asset_id="$(python3 -c '
+import json, sys
+assets = [a for a in json.load(open(sys.argv[1]))["assets"] if a["name"] == sys.argv[2]]
+if len(assets) != 1:
+    raise SystemExit("Expected exactly one asset named " + sys.argv[2])
+print(assets[0]["id"])
+' "$release_json" "$name")" || return 1
+  gh api --method DELETE "repos/$GH_REPO/releases/assets/$asset_id" >/dev/null
+}

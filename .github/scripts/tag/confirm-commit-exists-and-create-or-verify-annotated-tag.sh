@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Extracted from .github/workflows/tag.yml
 set -euo pipefail
+source "$(dirname "\${BASH_SOURCE[0]}")/../common/release-api.sh"
 fail() { echo "::error::$*"; exit 1; }
 tag="v$VERSION"
 gh api "repos/$GH_REPO/commits/$COMMIT_SHA" --jq '.sha' > "$RUNNER_TEMP/verified-commit.txt" || fail "Commit $COMMIT_SHA does not exist in $GH_REPO."
@@ -14,8 +15,21 @@ git -C tag-repo fetch --no-tags origin "$COMMIT_SHA" || fail "Could not fetch pa
 
 if git -C tag-repo fetch --no-tags origin "refs/tags/$tag:refs/tags/$tag" 2>/dev/null; then
   existing_commit="$(git -C tag-repo rev-parse "$tag^{commit}")"
-  [[ "$existing_commit" == "$COMMIT_SHA" ]] || fail "Tag $tag already points to $existing_commit, not $COMMIT_SHA; refusing to move it."
-  echo "Tag $tag already points to the requested commit; treating this run as successful."
+  if [[ "$existing_commit" != "$COMMIT_SHA" ]]; then
+    release_json="$(find_release "$tag")" || fail "Could not check whether Release $tag is published."
+    if [[ "$release_json" != null ]]; then
+      is_draft="$(python3 -c 'import json,sys; print(str(json.loads(sys.argv[1]).get("draft", False)).lower())' "$release_json")"
+      [[ "$is_draft" == true ]] || fail "Release $tag is already published; refusing to move its tag."
+    fi
+    remote_tag_object="$(git -C tag-repo ls-remote origin "refs/tags/$tag" | awk '{print $1}')"
+    [[ -n "$remote_tag_object" ]] || fail "Could not read the current remote tag object for $tag."
+    git -C tag-repo tag -d "$tag" >/dev/null
+    git -C tag-repo -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' tag -a "$tag" "$COMMIT_SHA" -m "LLP $VERSION" || fail "Could not replace unpublished tag $tag."
+    git -C tag-repo push --force-with-lease="refs/tags/$tag:$remote_tag_object" origin "refs/tags/$tag:refs/tags/$tag" || fail "Could not update unpublished tag $tag."
+    echo "Updated unpublished tag $tag from $existing_commit to $COMMIT_SHA."
+  else
+    echo "Tag $tag already points to the requested commit; treating this run as successful."
+  fi
 else
   git -C tag-repo -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' tag -a "$tag" "$COMMIT_SHA" -m "LLP $VERSION" || fail "Could not create annotated tag $tag."
   if ! git -C tag-repo push origin "refs/tags/$tag:refs/tags/$tag"; then
