@@ -50,7 +50,12 @@ if len(assets) != 1:
     raise SystemExit("Expected exactly one asset named " + sys.argv[2])
 print(assets[0]["id"])
 ' "$release_json" "$name")" || return 1
-  gh api --method DELETE "repos/$GH_REPO/releases/assets/$asset_id" >/dev/null
+  delete_release_asset_by_id "$asset_id"
+}
+
+delete_release_asset_by_id() {
+  [[ "$1" =~ ^[1-9][0-9]*$ ]] || return 1
+  gh api --method DELETE "repos/$GH_REPO/releases/assets/$1" >/dev/null
 }
 
 # Resolve both lightweight and annotated tags using a fresh work directory.
