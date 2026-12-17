@@ -57,7 +57,7 @@ jobs:
           run-id: ${{ steps.context.outputs.notarize_finalize_run_id }}
           pattern: llp-notarized-*
           path: ${{ env.INPUT_DIR }}
-          merge-multiple: true
+          merge-multiple: false
 
       - name: Verify provenance, signature, and notarization
         id: verify

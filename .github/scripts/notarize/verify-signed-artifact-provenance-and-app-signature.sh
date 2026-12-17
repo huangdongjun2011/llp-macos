@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Shared signed-artifact verifier for Submit and Finalize workflows.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/../common/app-bundle.sh"
 fail() { echo "::error::$*"; exit 1; }
 [[ "${SIGN_RUN_ID:-}" =~ ^[0-9]+$ ]] || fail "sign_run_id must be a numeric GitHub Actions Run ID."
 [[ "${EXPECTED_SIGN_RUN_ID:-}" == "$SIGN_RUN_ID" ]] || fail "Parsed sign_run_id does not match the requested signed artifact Run ID."
@@ -51,6 +52,7 @@ apps=()
 while IFS= read -r -d '' file; do apps+=("$file"); done < <(find "$WORK_DIR/unpacked" -type d -name '*.app' -print0)
 [[ ${#apps[@]} -eq 1 ]] || fail "Expected exactly one .app bundle in the signed ZIP; found ${#apps[@]}."
 app="${apps[0]}"
+validate_app_executable "$app" "Restored signed app for notarization"
 codesign --verify --deep --strict --verbose=2 "$app" || fail "The downloaded app signature is invalid; refusing to notarize it."
 signature="$(codesign -dv --verbose=4 "$app" 2>&1)" || fail "Could not inspect the app signature."
 identity="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["identity"])' "$metadata")"

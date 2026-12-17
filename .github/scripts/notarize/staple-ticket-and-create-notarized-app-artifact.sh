@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Finalize an Accepted submission and prepare the Package-compatible artifact.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/../common/app-bundle.sh"
 fail() { echo "::error::$*"; exit 1; }
 [[ "${SUBMISSION_ID:-}" =~ ^[A-Za-z0-9-]+$ ]] || fail "Accepted Apple submission_id is missing or invalid; refusing to staple."
 [[ "${NOTARY_STATUS:-}" == Accepted ]] || fail "Apple status is not Accepted; refusing to staple."
@@ -11,8 +12,10 @@ fi
 xcrun stapler validate "$APP_PATH" || fail "Stapled notarization ticket validation failed."
 codesign --verify --deep --strict --verbose=2 "$APP_PATH" || fail "App signature verification failed after stapling."
 spctl --assess --type execute --verbose=2 "$APP_PATH" || fail "Gatekeeper assessment failed after stapling."
-mkdir -p "$ARTIFACT_DIR/LLP-notarized"
-ditto "$APP_PATH" "$ARTIFACT_DIR/LLP-notarized/LLP.app" || fail "Could not stage notarized app artifact."
+validate_app_executable "$APP_PATH" "Stapled notarized app"
+mkdir -p "$ARTIFACT_DIR"
+ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "$ARTIFACT_DIR/LLP-notarized.zip" ||
+  fail "Could not create the notarized app ZIP."
 python3 - "$ARTIFACT_DIR/notarize-metadata.json" <<'PY'
 import json, os, sys
 data = {

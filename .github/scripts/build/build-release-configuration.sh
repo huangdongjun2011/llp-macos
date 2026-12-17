@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 # Extracted from .github/workflows/build.yml
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/../common/app-bundle.sh"
 fail() { echo "::error::$*"; exit 1; }
 mkdir -p artifact
+archive_dir="$(mktemp -d "${RUNNER_TEMP:?}/llp-build.XXXXXX")"
+trap 'rm -rf -- "$archive_dir"' EXIT
+archive="$archive_dir/LLP.xcarchive"
+app="$archive/Products/Applications/LLP.app"
 
 projects=()
 while IFS= read -r -d '' item; do projects+=("$item"); done < <(find . -type d \( -name '*.xcodeproj' -o -name '*.xcworkspace' \) -print0)
@@ -21,18 +26,13 @@ if (( ${#projects[@]} > 0 )); then
   scheme="$(printf '%s\n' "$schemes" | sed '/^$/d' | head -n 1)"
   [[ -n "$scheme" ]] || fail "No shared Xcode scheme was found in $project."
   echo "Building Xcode project: $project (scheme=$scheme, configuration=Release)"
-  archive="artifact/LLP.xcarchive"
   xcodebuild "${project_args[@]}" -scheme "$scheme" -configuration Release -destination 'generic/platform=macOS' -archivePath "$archive" CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$BUILD_NUMBER" MARKETING_VERSION="$VERSION" archive || fail "Xcode Release archive failed for scheme $scheme."
   [[ -d "$archive/Products/Applications" ]] || fail "Xcode archive contains no Applications directory."
-  app="$(find "$archive/Products/Applications" -maxdepth 1 -type d -name '*.app' -print -quit)"
-  [[ -n "$app" ]] || fail "Xcode archive contains no .app application."
 elif [[ -f mac/Package.swift ]]; then
   echo "No Xcode project/workspace found; building detected Swift package mac in Release mode."
   swift build --package-path mac --configuration release --product LLP || fail "SwiftPM Release build failed for product LLP."
   executable="mac/.build/release/LLP"
   [[ -x "$executable" ]] || fail "SwiftPM build completed without expected executable $executable."
-  archive="artifact/LLP.xcarchive"
-  app="$archive/Products/Applications/LLP.app"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
   cp "$executable" "$app/Contents/MacOS/LLP" || fail "Could not stage LLP executable."
   cat > "$app/Contents/Info.plist" <<PLIST
@@ -72,3 +72,6 @@ else
   fail "No .xcodeproj, .xcworkspace, or mac/Package.swift found; cannot identify a buildable macOS app."
 fi
 
+validate_app_executable "$app" "Build archive"
+ditto -c -k --sequesterRsrc --keepParent "$archive" artifact/LLP.xcarchive.zip ||
+  fail "Could not create the build archive ZIP."

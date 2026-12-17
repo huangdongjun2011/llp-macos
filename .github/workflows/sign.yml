@@ -117,7 +117,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: llp-signed-${{ steps.source.outputs.version }}-${{ steps.source.outputs.build_number }}
-          path: ${{ steps.paths.outputs.ARTIFACT_DIR }}/
+          path: |
+            ${{ steps.paths.outputs.ARTIFACT_DIR }}/*-signed.zip
+            ${{ steps.paths.outputs.ARTIFACT_DIR }}/sign-metadata.json
           if-no-files-found: error
           retention-days: 30
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Extracted from .github/workflows/package.yml
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/../common/app-bundle.sh"
 fail() { echo "::error::$*"; exit 1; }
 [[ -d "$INPUT_DIR" ]] || fail "No artifact was downloaded from Finalize Run ID $NOTARIZE_FINALIZE_RUN_ID."
 metadata_files=()
@@ -39,10 +40,12 @@ print(f"Verified notarization metadata: commit={data['commit_sha']} version={dat
 PY
 while IFS='=' read -r key value; do echo "$key=$value" >> "$GITHUB_OUTPUT"; done < "$metadata.outputs"
 
-apps=()
-while IFS= read -r -d '' app; do apps+=("$app"); done < <(find "$INPUT_DIR" -type d -name '*.app' -print0)
-[[ ${#apps[@]} -eq 1 ]] || fail "Expected exactly one notarized .app bundle; found ${#apps[@]}."
-app="${apps[0]}"
+zip="$(dirname "$metadata")/LLP-notarized.zip"
+[[ -f "$zip" ]] || fail "Finalize artifact is missing LLP-notarized.zip. Rerun the updated Notarize Finalize Workflow."
+unpacked="$(mktemp -d "$INPUT_DIR/unpacked.XXXXXX")"
+ditto -x -k "$zip" "$unpacked" || fail "Could not extract the notarized app ZIP."
+app="$unpacked/LLP.app"
+validate_app_executable "$app" "Package restored notarized app"
 codesign --verify --deep --strict --verbose=2 "$app" || fail "Downloaded app has an invalid code signature."
 signature="$(codesign -dv --verbose=4 "$app" 2>&1)" || fail "Could not inspect downloaded app signature."
 identity="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["identity"])' "$metadata")"

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 
+source "$(dirname "${BASH_SOURCE[0]}")/app-bundle.sh"
+
 # Run a check against the app in a private read-only mount and always detach it.
 with_installer_app() (
   local image="$1" check_app="$2" mount_dir mounted=false
@@ -32,6 +34,7 @@ with_installer_app() (
     echo "::error::Installer DMG must include an Applications symlink to /Applications." >&2
     exit 1
   fi
+  validate_app_executable "$mount_dir/LLP.app" "Mounted installer $image" || exit 1
   "$check_app" "$mount_dir/LLP.app"
 )
 

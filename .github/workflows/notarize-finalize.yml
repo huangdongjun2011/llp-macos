@@ -181,7 +181,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: llp-notarized-${{ steps.submission.outputs.version }}-${{ steps.submission.outputs.build_number }}
-          path: ${{ steps.paths.outputs.artifact_dir }}
+          path: |
+            ${{ steps.paths.outputs.artifact_dir }}/LLP-notarized.zip
+            ${{ steps.paths.outputs.artifact_dir }}/notarize-metadata.json
           if-no-files-found: error
           retention-days: 30
 

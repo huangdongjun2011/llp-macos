@@ -77,6 +77,8 @@ jobs:
       uses: actions/upload-artifact@v4
       with:
         name: ${{ steps.metadata.outputs.artifact_name }}
-        path: artifact/
+        path: |
+          artifact/LLP.xcarchive.zip
+          artifact/build-metadata.json
         if-no-files-found: error
         retention-days: 30

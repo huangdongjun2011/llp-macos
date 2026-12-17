@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Extracted from .github/workflows/sign.yml
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/../common/app-bundle.sh"
 fail() { echo "::error::$*"; exit 1; }
 build_artifact_dir="${BUILD_ARTIFACT_DIR:-$RUNNER_TEMP/build-artifacts}"
 [[ -d "$build_artifact_dir" ]] || fail "Build artifact download directory does not exist: $build_artifact_dir"
@@ -25,10 +26,13 @@ with open(path + '.outputs', 'w', encoding='utf-8') as output:
 print(f"Verified build artifact: commit={metadata['commit_sha']} version={metadata['version']} build={metadata['build_number']}")
 PY
 while IFS='=' read -r key value; do echo "$key=$value" >> "$GITHUB_OUTPUT"; done < "$metadata.outputs"
-archive="$(find "$(dirname "$metadata")" -type d -name '*.xcarchive' -print -quit)"
-[[ -n "$archive" ]] || fail "Build artifact is missing the required .xcarchive. Rerun the updated Build Workflow."
+zip="$(dirname "$metadata")/LLP.xcarchive.zip"
+[[ -f "$zip" ]] || fail "Build artifact is missing LLP.xcarchive.zip. Rerun the updated Build Workflow."
+unpacked="$(mktemp -d "${WORK_DIR:?}/unpacked.XXXXXX")"
+ditto -x -k "$zip" "$unpacked" || fail "Could not extract the build archive ZIP."
+archive="$unpacked/LLP.xcarchive"
 app="$archive/Products/Applications/LLP.app"
-[[ -d "$app" ]] || fail "Archive does not contain Products/Applications/LLP.app."
+validate_app_executable "$app" "Sign restored build archive"
 echo "archive=$archive" >> "$GITHUB_OUTPUT"
 echo "app=$app" >> "$GITHUB_OUTPUT"
 echo "Verified archive for commit $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["commit_sha"])' "$metadata")."

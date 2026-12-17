@@ -11,15 +11,21 @@ package_path="$OUTPUT_DIR/$package_name"
 
 staging="$(mktemp -d "${RUNNER_TEMP}/llp-dmg-source.XXXXXX")"
 trap 'rm -rf -- "$staging"' EXIT
+validate_app_executable "$APP_PATH" "Before DMG packaging"
 # Preserve extended attributes and resource forks carrying the stapled ticket.
 ditto --rsrc --extattr --acl "$APP_PATH" "$staging/LLP.app" ||
   fail "Could not copy the signed and stapled app into the DMG staging directory."
+validate_app_executable "$staging/LLP.app" "DMG staging copy"
 ln -s /Applications "$staging/Applications"
 hdiutil create -srcfolder "$staging" -volname "LLP $VERSION" -fs HFS+ -format UDZO "$package_path" ||
   fail "Could not create the installer DMG."
 [[ -s "$package_path" ]] || fail "hdiutil produced an empty installer DMG."
-with_installer_app "$package_path" verify_installer_signature ||
-  fail "The finished DMG layout, app signature, or stapled ticket failed verification."
+verify_packaged_app() {
+  verify_installer_signature "$1" || fail "The finished DMG app has an invalid signature or stapled ticket."
+  spctl --assess --type execute --verbose=4 "$1" || fail "Gatekeeper rejected the app in the finished DMG."
+}
+with_installer_app "$package_path" verify_packaged_app ||
+  fail "The finished DMG failed verification."
 (cd "$OUTPUT_DIR" && shasum -a 256 "$package_name") > "$package_path.sha256" ||
   fail "Could not create package SHA-256 file."
 package_sha="$(awk '{print $1}' "$package_path.sha256")"

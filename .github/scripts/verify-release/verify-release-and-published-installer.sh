@@ -93,6 +93,7 @@ check "Published SHA-256 sidecar matches metadata"
 
 verify_released_app() {
   local app="$1" app_version app_build signature signer team
+  check "LLP main executable has execute permission"
   app_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist" 2>/dev/null)" || fail "Published app Info.plist has no CFBundleShortVersionString."
   app_build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist" 2>/dev/null)" || fail "Published app Info.plist has no CFBundleVersion."
   [[ "$app_version" == "$VERSION" ]] || fail "App version $app_version does not match package metadata $VERSION."

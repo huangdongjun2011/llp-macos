@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Extracted from .github/workflows/sign.yml
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/../common/app-bundle.sh"
 fail() { echo "::error::$*"; exit 1; }
 app="$APP_PATH"
+validate_app_executable "$app" "Before Developer ID signing"
 entitlements_args=()
 if [[ -n "$ENTITLEMENTS_BASE64" ]]; then
   printf '%s' "$ENTITLEMENTS_BASE64" | base64 --decode > "$ENTITLEMENTS_FILE" || fail "APPLE_SIGNING_ENTITLEMENTS_BASE64 is not valid base64."
