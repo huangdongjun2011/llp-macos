@@ -14,4 +14,11 @@ echo 'Generating Swift API...'
 swift build --package-path "$ROOT" --target LLPGenerated "$@" || fail 'Generate Swift API stage failed; see Swift diagnostics above.'
 echo 'Building LLP-Mac (SwiftPM product LLP)...'
 swift build --package-path "$ROOT" --product LLP "$@" || fail 'Build LLP-Mac stage failed; see Swift diagnostics above.'
-echo 'LLP-Mac built successfully. Run: swift run --skip-build LLP'
+bin_path=$(swift build --package-path "$ROOT" "$@" --show-bin-path) || fail 'Could not locate the SwiftPM build products.'
+app="$bin_path/LLP.app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" || fail 'Could not create the LLP.app bundle directories.'
+install -m 755 "$bin_path/LLP" "$app/Contents/MacOS/LLP" || fail 'Could not install the LLP executable.'
+install -m 644 "$ROOT/Resources/Info.plist" "$app/Contents/Info.plist" || fail 'Could not install the LLP.app Info.plist.'
+install -m 644 "$ROOT/Resources/LLP.icns" "$app/Contents/Resources/LLP.icns" || fail 'Could not install the LLP.app icon.'
+codesign --force --sign - "$app" || fail 'Could not ad hoc sign LLP.app.'
+printf 'LLP-Mac built successfully. Open "%s".\n' "$app"

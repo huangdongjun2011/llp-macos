@@ -20,7 +20,7 @@ Keyboard shortcuts:
 
 ```sh
 ./scripts/build.sh
-swift run --skip-build LLP
+open .build/debug/LLP.app
 ```
 
 ## Test
@@ -65,6 +65,8 @@ Requires macOS 13+, Swift 5.9+ (Xcode Command Line Tools), Git and Python 3.9+.
 Run `./scripts/build.sh` from any directory; paths are relative to the mac package.
 Swift build flags can be passed through, for example `./scripts/build.sh -c release`.
 The Mac executable is the existing SwiftPM product `LLP` (debug output: `.build/debug/LLP`).
+The build script also creates and ad hoc signs `LLP.app` beside that executable.
+The bundle uses `Resources/LLP.icns`, generated from the original `Resources/icon.png`.
 
 `api-version` contains `API 1.0.0`, matching the current client contract. Update it
 when adopting a new backend API version. Validation reads `../common/apis/llp-apis.yaml`
