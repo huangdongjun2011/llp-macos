@@ -35,11 +35,14 @@ elif [[ -f mac/Package.swift ]]; then
   [[ -x "$executable" ]] || fail "SwiftPM build completed without expected executable $executable."
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
   cp "$executable" "$app/Contents/MacOS/LLP" || fail "Could not stage LLP executable."
+  cp mac/Resources/LLP.icns "$app/Contents/Resources/LLP.icns" ||
+    fail "Could not stage the application icon from mac/Resources/LLP.icns."
   cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>LLP</string>
+<key>CFBundleIconFile</key><string>LLP.icns</string>
 <key>CFBundleIdentifier</key><string>com.llp.macos</string>
 <key>CFBundleName</key><string>LLP</string>
 <key>CFBundlePackageType</key><string>APPL</string>
@@ -73,5 +76,14 @@ else
 fi
 
 validate_app_executable "$app" "Build archive"
+icon="$app/Contents/Resources/LLP.icns"
+[[ -f "$icon" ]] || fail "Build archive: Missing application icon at $icon."
+iconutil -c iconset -o "$archive_dir/LLP.iconset" "$icon" ||
+  fail "Build archive: Application icon at $icon is not a valid ICNS file."
+icon_file="$(plutil -extract CFBundleIconFile raw -expect string -o - "$app/Contents/Info.plist")" ||
+  fail "Build archive: Could not read CFBundleIconFile from the application Info.plist."
+[[ "$icon_file" == "${icon##*/}" ]] ||
+  fail "Build archive: CFBundleIconFile is '$icon_file'; expected '${icon##*/}'."
+
 ditto -c -k --sequesterRsrc --keepParent "$archive" artifact/LLP.xcarchive.zip ||
   fail "Could not create the build archive ZIP."
