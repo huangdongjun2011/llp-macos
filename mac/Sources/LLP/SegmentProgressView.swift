@@ -46,8 +46,8 @@ final class SegmentProgressView: NSControl {
     private var dragTarget: DragTarget?
     private let trackHeight: CGFloat = 10
     private let markerGap: CGFloat = 4
-    private let handleSize = NSSize(width: 13, height: 18)
-    private let horizontalInset: CGFloat = 7
+    private let handleSize = NSSize(width: 20, height: 14)
+    private let horizontalInset: CGFloat = 12
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -62,7 +62,7 @@ final class SegmentProgressView: NSControl {
     override var acceptsFirstResponder: Bool { true }
 
     override var intrinsicContentSize: NSSize {
-        NSSize(width: NSView.noIntrinsicMetric, height: 44)
+        NSSize(width: NSView.noIntrinsicMetric, height: trackHeight + 2 * (markerGap + handleSize.height) + 4)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -158,7 +158,7 @@ final class SegmentProgressView: NSControl {
 
     func handleRect(at x: CGFloat, pointsUp: Bool) -> NSRect {
         let track = trackRect()
-        let height = handleSize.height / 2
+        let height = handleSize.height
         return NSRect(
             x: x - handleSize.width / 2,
             y: pointsUp ? track.minY - markerGap - height : track.maxY + markerGap,
@@ -180,7 +180,12 @@ final class SegmentProgressView: NSControl {
 
     private func drawHandle(at x: CGFloat, color: NSColor, pointsUp: Bool) {
         color.setFill()
-        handlePath(at: x, pointsUp: pointsUp).fill()
+        let path = handlePath(at: x, pointsUp: pointsUp)
+        path.lineJoinStyle = .round
+        path.lineWidth = 1.5
+        path.fill()
+        color.setStroke()
+        path.stroke()
     }
 
     private func drawPlayhead(at x: CGFloat, in track: NSRect) {

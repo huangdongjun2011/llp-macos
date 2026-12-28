@@ -139,7 +139,7 @@ public struct ListeningTextDocument: Codable, Equatable {
             if let font {
                 fontSize = Double(font.pointSize)
             }
-            if let color = attributes[.foregroundColor] as? NSColor {
+            if let color = attributes[.foregroundColor] as? NSColor, color != .textColor {
                 foregroundColor = color.hexString
             }
             if let style = attributes[.strikethroughStyle] as? Int, style != 0 {

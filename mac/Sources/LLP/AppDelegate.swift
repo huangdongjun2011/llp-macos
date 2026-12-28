@@ -9,9 +9,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let viewController = PlayerViewController(playbackController: AVAudioPlaybackController())
         let window = NSWindow(contentViewController: viewController)
         window.title = "LLP Audio Loop Player"
-        window.setContentSize(NSSize(width: 1180, height: 420))
-        window.minSize = NSSize(width: 1180, height: 360)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        window.setContentSize(NSSize(width: 1200, height: 820))
+        window.contentMinSize = NSSize(width: 1100, height: 600)
         window.center()
         window.makeKeyAndOrderFront(nil)
         self.window = window

@@ -67,9 +67,12 @@ final class TextColorPickerTests: XCTestCase {
     }
 
     func testPlayerAppliesFavoriteAndReplacementToSelectionAndTyping() throws {
+        _ = NSApplication.shared
         // loadView builds the real formatting controls without starting authentication.
         let controller = PlayerViewController(playbackController: AVAudioPlaybackController())
         controller.loadView()
+        let toggle = try XCTUnwrap(descendants(of: controller.view).compactMap { $0 as? NSButton }.first { $0.title == "Show Listening Area" })
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(toggle.action), to: toggle.target, from: toggle))
         let picker = try XCTUnwrap(descendant(TextColorPicker.self, in: controller.view))
         let editor = try XCTUnwrap(descendant(NSTextView.self, in: controller.view))
         let font = NSFont.boldSystemFont(ofSize: 19)
@@ -90,6 +93,10 @@ final class TextColorPickerTests: XCTestCase {
         picker.circles[2].performClick(nil)
         XCTAssertEqual(editor.typingAttributes[.foregroundColor] as? NSColor, .green)
         XCTAssertEqual(editor.textStorage?.attribute(.foregroundColor, at: 6, effectiveRange: nil) as? NSColor, .black)
+    }
+
+    private func descendants(of view: NSView) -> [NSView] {
+        view.subviews + view.subviews.flatMap { descendants(of: $0) }
     }
 
     private func descendant<T: NSView>(_ type: T.Type, in view: NSView) -> T? {

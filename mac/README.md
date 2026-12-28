@@ -146,7 +146,7 @@ editor received the action. Keyboard and menu routing require the following
 manual validation in a macOS desktop session (pending):
 
 1. Launch the built app with `swift run --skip-build LLP`, activate its window,
-   open the listening text editor, and click inside it.
+   click **Show Listening Area**, and click inside the dictation editor.
 2. Type `hello world`, select `world`, and type `reader`. Press Command-Z:
    expect `hello world`. Press Shift-Command-Z: expect `hello reader`.
 3. Press Command-Z again, move to the end, and type `!`: expect `hello world!`.
@@ -208,10 +208,10 @@ verified users):
 
 ### Transcript editor
 
-Open the listening area and select **Transcript** to show an editable transcript
-on the right. **Save Transcript** updates the signed-in user's transcript for the
-selected media. Uncheck **Transcript** to regain the listening editor's width;
-both drafts are retained while toggling. Changing media or account clears the
+The listening area opens on the **Dictation** tab. Select **Transcript** to edit
+the transcript in the same area. **Save Transcript** updates the signed-in user's
+transcript for the selected media. Switch back to **Dictation** to continue editing;
+both drafts are retained while switching tabs. Changing media or account clears the
 transcript draft. Empty text clears the saved transcript. The API accepts at most
 65535 UTF-8 bytes. Saving a transcript creates the selected media's dictation if
 needed; playback and listening-text autosave are not prerequisites. Existing
@@ -219,11 +219,10 @@ listening content and position are preserved. Failed saves retain the draft for 
 Deploy the backend with support for transcript media metadata before the updated app.
 
 Manual validation (pending): on macOS 13+ with a configured running backend,
-log in, select media, play it, type listening text, and wait for autosave. Show the
-listening area, check Transcript, and verify editable listening text on the left
-and editable transcript text on the right. Type distinct multiline text in both;
-uncheck and recheck Transcript, checking that the listening editor expands and
-both drafts survive. Save the transcript and confirm the backend dictation's
+log in, select media, play it, type listening text, and wait for autosave. Select
+Transcript and verify that its editor replaces the Dictation editor and controls.
+Type distinct multiline text in both tabs; switch between them, checking that
+only the selected editor and its controls are visible and both drafts survive. Save the transcript and confirm the backend dictation's
 transcript changes while its listening content and playback position remain
 intact. Save empty text and confirm the transcript clears. Disconnect the server,
 save, verify an error and retained draft, reconnect and retry. Switch media or

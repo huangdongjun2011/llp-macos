@@ -26,6 +26,8 @@ final class ListeningTextUndoTests: XCTestCase {
         _ = NSApplication.shared
         let controller = PlayerViewController(playbackController: AVAudioPlaybackController())
         controller.loadView()
+        let toggle = try XCTUnwrap(descendants(of: controller.view).compactMap { $0 as? NSButton }.first { $0.title == "Show Listening Area" })
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(toggle.action), to: toggle.target, from: toggle))
         let editor = try XCTUnwrap(descendant(NSTextView.self, in: controller.view))
         // A window supplies the editor's undo manager; global menu routing is
         // validated manually in the running app (see README).
@@ -64,6 +66,10 @@ final class ListeningTextUndoTests: XCTestCase {
         XCTAssertFalse(manager.canRedo)
         XCTAssertTrue(editor.tryToPerform(Selector(("undo:")), with: nil))
         XCTAssertEqual(editor.string, "hello world")
+    }
+
+    private func descendants(of view: NSView) -> [NSView] {
+        view.subviews + view.subviews.flatMap { descendants(of: $0) }
     }
 
     private func descendant<T: NSView>(_ type: T.Type, in view: NSView) -> T? {

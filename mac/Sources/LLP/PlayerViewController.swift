@@ -5,12 +5,6 @@ import LLPCore
 import UniformTypeIdentifiers
 
 final class PlayerViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
-    private enum Layout {
-        static let initialContentSize = NSSize(width: 1280, height: 600)
-        static let listeningAreaHeight: CGFloat = 480
-        static let listeningAreaSpacing: CGFloat = 18
-    }
-
     private let signUpButton = NSButton(title: "Register", target: nil, action: nil)
     private let signInButton = NSButton(title: "Login", target: nil, action: nil)
     private let signOutButton = NSButton(title: "Logout", target: nil, action: nil)
@@ -22,6 +16,8 @@ final class PlayerViewController: NSViewController, NSTableViewDataSource, NSTab
     private let playbackController: AudioPlaybackControlling
     private lazy var playlist = AudioPlaylist(playback: playbackController)
     private let audioTable = NSTableView()
+    private let audioCountLabel = NSTextField(labelWithString: "Audio Files (0)")
+    private let editorFooter = NSStackView()
     private var playerState = PlayerState()
     private var listeningDraft = ListeningDraft()
     private var progressTimer: Timer?
@@ -37,22 +33,26 @@ final class PlayerViewController: NSViewController, NSTableViewDataSource, NSTab
     private let progressView = SegmentProgressView()
     private let openButton = NSButton(title: "Open", target: nil, action: nil)
     private let speedPopUp = NSPopUpButton()
-    private let playPauseButton = NSButton(title: "Play (Command+1)", target: nil, action: nil)
-    private let startButton = NSButton(title: "Set Start (Command+2)", target: nil, action: nil)
-    private let endButton = NSButton(title: "Set End (Command+3)", target: nil, action: nil)
-    private let beforeButton = NSButton(title: "Before (Command+5)", target: nil, action: nil)
-    private let nextButton = NSButton(title: "Next (Command+6)", target: nil, action: nil)
-    private let replayButton = NSButton(title: "Replay Segment (Command+4)", target: nil, action: nil)
-    private let listeningButton = NSButton(title: "Show Listening Area", target: nil, action: nil)
+    private let playPauseButton = NSButton(title: "Play", target: nil, action: nil)
+    private let startButton = NSButton(title: "Set A", target: nil, action: nil)
+    private let endButton = NSButton(title: "Set B", target: nil, action: nil)
+    private let beforeButton = NSButton(title: "Previous", target: nil, action: nil)
+    private let nextButton = NSButton(title: "Next", target: nil, action: nil)
+    private let replayButton = NSButton(title: "A–B Replay", target: nil, action: nil)
     private let saveTextButton = NSButton(title: "Save Text", target: nil, action: nil)
     private let loadTextButton = NSButton(title: "Load Text", target: nil, action: nil)
     private let markerLabel = NSTextField(labelWithString: "Loop: full track")
     private let listeningScrollView = NSScrollView()
     private let listeningTextView = ListeningTextView()
     private let editors = NSStackView()
+    private let editorLayout = NSSegmentedControl(labels: ["Dictation", "Transcript"], trackingMode: .selectOne, target: nil, action: nil)
+    private let dictationPane = NSStackView()
+    private let workspaceBody = NSStackView()
+    private let workspaceSpacer = NSView()
+    private var workspaceBodyWidth: NSLayoutConstraint?
+    private let listeningButton = NSButton(title: "Show Listening Area", target: nil, action: nil)
     private let transcriptPane = NSStackView()
     private let transcriptTextView = NSTextView()
-    private let transcriptToggle = NSButton(checkboxWithTitle: "Transcript", target: nil, action: nil)
     private let transcriptSave = NSButton(title: "Save Transcript", target: nil, action: nil)
     private let transcriptUpload = NSButton(title: "Upload", target: nil, action: nil)
     private let transcriptSpinner = NSProgressIndicator()
@@ -77,7 +77,6 @@ final class PlayerViewController: NSViewController, NSTableViewDataSource, NSTab
         view = NSView()
         view.wantsLayer = true
         view.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-        preferredContentSize = Layout.initialContentSize
         buildUI()
     }
 
@@ -129,7 +128,7 @@ final class PlayerViewController: NSViewController, NSTableViewDataSource, NSTab
                 guard let self else { return }
                 let document = try ListeningTextDocument.fromPersistenceContent(text)
                 let restored = NSMutableAttributedString(string: document.text, attributes: [
-                    .font: NSFont.systemFont(ofSize: 15), .foregroundColor: NSColor.black
+                    .font: NSFont.systemFont(ofSize: 15), .foregroundColor: NSColor.textColor
                 ])
                 let formatted = try document.makeAttributedString()
                 formatted.enumerateAttributes(in: NSRange(location: 0, length: formatted.length)) { attributes, range, _ in
@@ -219,26 +218,20 @@ final class PlayerViewController: NSViewController, NSTableViewDataSource, NSTab
     }
 
     private func buildUI() {
-        // Reserve the widest title so state changes do not shift the layout.
-        for (button, titles) in [
-            (playPauseButton, ["Play (Command+1)", "Pause (Command+1)"]),
-            (listeningButton, ["Show Listening Area", "Hide Listening Area"]),
-            (transcriptUpload, ["Upload", "Uploading…"])
-        ] {
-            let originalTitle = button.title
-            let width = titles.map { title in
-                button.title = title
-                return button.intrinsicContentSize.width
-            }.max()!
-            button.title = originalTitle
-            button.translatesAutoresizingMaskIntoConstraints = false
-            button.widthAnchor.constraint(equalToConstant: ceil(width)).isActive = true
-        }
+        // Reserve the widest upload title so state changes do not shift the layout.
+        let originalTitle = transcriptUpload.title
+        let width = ["Upload", "Uploading…"].map { title in
+            transcriptUpload.title = title
+            return transcriptUpload.intrinsicContentSize.width
+        }.max()!
+        transcriptUpload.title = originalTitle
+        transcriptUpload.translatesAutoresizingMaskIntoConstraints = false
+        transcriptUpload.widthAnchor.constraint(equalToConstant: ceil(width)).isActive = true
 
         titleLabel.font = .systemFont(ofSize: 18, weight: .semibold)
         titleLabel.lineBreakMode = .byTruncatingMiddle
 
-        timeLabel.alignment = .right
+        timeLabel.alignment = .left
         timeLabel.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
 
         statusLabel.textColor = .secondaryLabelColor
@@ -248,9 +241,9 @@ final class PlayerViewController: NSViewController, NSTableViewDataSource, NSTab
         listeningTextView.isRichText = true
         listeningTextView.allowsUndo = true
         listeningTextView.font = .systemFont(ofSize: 15)
-        listeningTextView.textColor = .black
-        listeningTextView.backgroundColor = .windowBackgroundColor
-        listeningTextView.insertionPointColor = .black
+        listeningTextView.textColor = .textColor
+        listeningTextView.backgroundColor = .textBackgroundColor
+        listeningTextView.insertionPointColor = .textColor
         listeningTextView.string = listeningDraft.text
         listeningTextView.textContainerInset = NSSize(width: 10, height: 10)
         listeningTextView.minSize = NSSize(width: 0, height: 240)
@@ -262,10 +255,10 @@ final class PlayerViewController: NSViewController, NSTableViewDataSource, NSTab
 
         listeningScrollView.documentView = listeningTextView
         listeningScrollView.hasVerticalScroller = true
+        LineNumberRuler.install(in: listeningScrollView)
         listeningScrollView.drawsBackground = true
-        listeningScrollView.backgroundColor = .windowBackgroundColor
-        listeningScrollView.borderType = .lineBorder
-        listeningScrollView.isHidden = true
+        listeningScrollView.backgroundColor = .textBackgroundColor
+        listeningScrollView.borderType = .noBorder
 
         signUpButton.target = self
         signUpButton.action = #selector(showRegistration)
@@ -273,34 +266,35 @@ final class PlayerViewController: NSViewController, NSTableViewDataSource, NSTab
         signInButton.action = #selector(showLogin)
         signOutButton.target = self
         signOutButton.action = #selector(signOut)
-        let accountControls = NSStackView(views: [signUpButton, signInButton, accountLabel, signOutButton])
-        accountControls.spacing = 8
-        accountControls.translatesAutoresizingMaskIntoConstraints = false
-        signUpButton.translatesAutoresizingMaskIntoConstraints = false
-        let header = NSStackView(views: [titleLabel, timeLabel])
-        header.orientation = .horizontal
-        header.spacing = 12
-        header.alignment = .centerY
-        titleLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        timeLabel.setContentHuggingPriority(.required, for: .horizontal)
-
-        let controls = NSStackView(views: [openButton, remoteButton, playPauseButton, startButton, endButton, beforeButton, nextButton, replayButton])
-        controls.orientation = .horizontal
-        controls.spacing = 10
-        controls.distribution = .fill
-
-        let speedControls = NSStackView(views: [NSTextField(labelWithString: "Speed:"), speedPopUp])
-        speedControls.orientation = .horizontal
-        speedControls.spacing = 6
-        let listeningControls = NSStackView(views: [listeningButton, speedControls])
-        listeningControls.orientation = .vertical
-        listeningControls.spacing = 10
-        listeningControls.alignment = .leading
-
-        let textFileControls = NSStackView(views: [saveTextButton, loadTextButton])
-        textFileControls.orientation = .horizontal
-        textFileControls.spacing = 8
-        textFileControls.alignment = .centerY
+        let accountControls = DashboardStyle.stack([signInButton, signUpButton, accountLabel, signOutButton])
+        accountControls.detachesHiddenViews = true
+        let titles = DashboardStyle.stack([titleLabel, timeLabel], vertical: true, spacing: 3)
+        let mediaIcon = NSImageView(image: NSImage(systemSymbolName: "music.note", accessibilityDescription: "Media")!)
+        mediaIcon.symbolConfiguration = .init(pointSize: 28, weight: .semibold)
+        mediaIcon.contentTintColor = .systemPurple
+        let header = DashboardStyle.stack([mediaIcon, titles, DashboardStyle.spacer()])
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let controls = DashboardStyle.stack([
+            openButton, remoteButton, DashboardStyle.spacer(), beforeButton,
+            playPauseButton, nextButton, DashboardStyle.spacer(), startButton, endButton,
+            replayButton, speedPopUp
+        ])
+        playPauseButton.bezelColor = .systemBlue
+        playPauseButton.widthAnchor.constraint(equalToConstant: 90).isActive = true
+        for (button, icon, hint) in [
+            (openButton, "folder", "Open audio or folder (⌘O)"),
+            (remoteButton, "link", "Open URL"),
+            (beforeButton, "backward.end.fill", "Previous segment (⌘5)"),
+            (nextButton, "forward.end.fill", "Next segment (⌘6)"),
+            (replayButton, "repeat", "Replay segment (⌘4)"),
+            (saveTextButton, "square.and.arrow.down", "Save text (⌘S)"),
+            (loadTextButton, "folder", "Load text (⌘L)")
+        ] {
+            DashboardStyle.decorate(button, symbol: icon, hint: hint)
+        }
+        startButton.toolTip = "Set start marker (⌘2)"
+        endButton.toolTip = "Set end marker (⌘3)"
+        playPauseButton.toolTip = "Play or pause (⌘1)"
 
         let fontSizeLabel = NSTextField(labelWithString: "Font size")
         fontSizePopUp.addItems(withTitles: ["12", "14", "15", "16", "18", "20", "24", "28"])
@@ -316,15 +310,11 @@ final class PlayerViewController: NSViewController, NSTableViewDataSource, NSTab
         strikethroughButton.target = self
         strikethroughButton.action = #selector(applySelectedStrikethrough)
 
-        formattingControls.setViews([fontSizeLabel, fontSizePopUp, colorLabel, textColorPicker, strikethroughButton, textFileControls, transcriptToggle], in: .leading)
+        formattingControls.setViews([fontSizeLabel, fontSizePopUp, colorLabel, textColorPicker, strikethroughButton, DashboardStyle.spacer()], in: .leading)
         formattingControls.orientation = .horizontal
         formattingControls.spacing = 8
         formattingControls.alignment = .centerY
-        formattingControls.isHidden = true
-        listeningControls.addArrangedSubview(formattingControls)
 
-        transcriptToggle.target = self
-        transcriptToggle.action = #selector(toggleTranscript)
         transcriptUpload.target = self
         transcriptUpload.action = #selector(uploadTranscript)
         transcriptSpinner.style = .spinning
@@ -348,6 +338,7 @@ final class PlayerViewController: NSViewController, NSTableViewDataSource, NSTab
         let transcriptScroll = NSScrollView()
         transcriptScroll.documentView = transcriptTextView
         transcriptScroll.hasVerticalScroller = true
+        LineNumberRuler.install(in: transcriptScroll)
         transcriptScroll.borderType = .lineBorder
         transcriptPane.orientation = .vertical
         transcriptPane.alignment = .leading
@@ -355,41 +346,20 @@ final class PlayerViewController: NSViewController, NSTableViewDataSource, NSTab
         let transcriptActions = NSStackView(views: [transcriptUpload, transcriptSpinner, transcriptSave])
         transcriptActions.orientation = .horizontal
         transcriptActions.spacing = 8
-        transcriptPane.setViews([NSTextField(labelWithString: "Transcript"), transcriptScroll, transcriptActions, transcriptStatus], in: .leading)
+        transcriptPane.setViews([transcriptScroll, transcriptActions, transcriptStatus], in: .leading)
         for child in [transcriptScroll, transcriptStatus] {
             child.translatesAutoresizingMaskIntoConstraints = false
             child.widthAnchor.constraint(equalTo: transcriptPane.widthAnchor).isActive = true
         }
-        editors.orientation = .horizontal
-        editors.alignment = .top
-        editors.distribution = .fillEqually
-        editors.spacing = 12
-        editors.setViews([listeningScrollView, transcriptPane], in: .leading)
-        listeningScrollView.isHidden = false
-        transcriptPane.isHidden = true
-        editors.isHidden = true
-        for child in [listeningScrollView, transcriptPane] {
-            child.translatesAutoresizingMaskIntoConstraints = false
-            child.heightAnchor.constraint(equalTo: editors.heightAnchor).isActive = true
-        }
-
-        let playerLayout = NSStackView(views: [header, progressView, markerLabel, controls, listeningControls, statusLabel, editors])
-        playerLayout.orientation = .vertical
-        playerLayout.spacing = Layout.listeningAreaSpacing
-        playerLayout.alignment = .leading
-        playerLayout.translatesAutoresizingMaskIntoConstraints = false
-
-        for subview in [header, progressView, markerLabel, controls, listeningControls, statusLabel, editors] {
-            subview.translatesAutoresizingMaskIntoConstraints = false
-            NSLayoutConstraint.activate([
-                subview.widthAnchor.constraint(equalTo: playerLayout.widthAnchor)
-            ])
-        }
-
+        audioTable.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("audio"))
         column.title = "Audio files"
-        column.width = 240
+        column.resizingMask = .autoresizingMask
         audioTable.addTableColumn(column)
+        audioTable.headerView = nil
+        audioTable.style = .sourceList
+        audioTable.rowHeight = 32
+        audioTable.backgroundColor = .clear
         audioTable.dataSource = self
         audioTable.delegate = self
         audioTable.target = self
@@ -398,33 +368,162 @@ final class PlayerViewController: NSViewController, NSTableViewDataSource, NSTab
         let audioScroll = NSScrollView()
         audioScroll.documentView = audioTable
         audioScroll.hasVerticalScroller = true
-        audioScroll.borderType = .bezelBorder
-        audioScroll.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(audioScroll)
+        audioScroll.drawsBackground = false
+        audioCountLabel.font = .systemFont(ofSize: 15, weight: .semibold)
+        let sidebarOpen = NSButton(title: "", target: self, action: #selector(openAudioFile))
+        DashboardStyle.decorate(sidebarOpen, symbol: "plus", hint: "Open audio or folder")
+        audioScroll.setContentHuggingPriority(.defaultLow, for: .vertical)
+        let sidebar = DashboardStyle.card([
+            DashboardStyle.stack([audioCountLabel, DashboardStyle.spacer(), sidebarOpen]),
+            DashboardStyle.divider(), audioScroll
+        ])
+        let sidebarWidth: CGFloat = 220
+        sidebar.widthAnchor.constraint(equalToConstant: sidebarWidth).isActive = true
+
+        var mediaViews: [NSView] = [header]
         if let playback = playbackController as? AVAudioPlaybackController {
             let video = AVPlayerView()
             video.player = playback.player
             video.controlsStyle = .none
-            video.translatesAutoresizingMaskIntoConstraints = false
-            playerLayout.insertArrangedSubview(video, at: 1)
-            video.heightAnchor.constraint(equalToConstant: 160).isActive = true
-            video.widthAnchor.constraint(equalTo: playerLayout.widthAnchor).isActive = true
+            video.wantsLayer = true
+            video.layer?.cornerRadius = 8
+            video.layer?.masksToBounds = true
+            video.heightAnchor.constraint(equalToConstant: 144).isActive = true
+            mediaViews.append(video)
         }
-        view.addSubview(playerLayout)
-        view.addSubview(accountControls)
+        progressView.heightAnchor.constraint(equalToConstant: progressView.intrinsicContentSize.height).isActive = true
+        mediaViews += [progressView, DashboardStyle.stack([DashboardStyle.spacer(), markerLabel])]
+        let mediaCard = DashboardStyle.card(mediaViews)
+        let transportCard = DashboardStyle.card([controls])
+
+        let autoSave = NSTextField(labelWithString: "Auto-save (5s, signed in)")
+        autoSave.textColor = .secondaryLabelColor
+        editorFooter.setViews([autoSave, DashboardStyle.spacer(), saveTextButton, loadTextButton], in: .leading)
+        editorFooter.orientation = .horizontal
+        editorFooter.alignment = .centerY
+        editorFooter.spacing = 8
+        dictationPane.orientation = .vertical
+        dictationPane.alignment = .leading
+        dictationPane.spacing = 8
+        dictationPane.setViews([formattingControls, listeningScrollView], in: .leading)
+        for child in [formattingControls, listeningScrollView] {
+            child.translatesAutoresizingMaskIntoConstraints = false
+            child.widthAnchor.constraint(equalTo: dictationPane.widthAnchor).isActive = true
+        }
+        listeningScrollView.setContentHuggingPriority(.defaultLow, for: .vertical)
+        transcriptScroll.setContentHuggingPriority(.defaultLow, for: .vertical)
+
+        editors.orientation = .horizontal
+        editors.alignment = .top
+        editors.distribution = .fillEqually
+        editors.spacing = 12
+        editors.detachesHiddenViews = true
+        editors.setViews([dictationPane, transcriptPane], in: .leading)
+        for pane in [dictationPane, transcriptPane] {
+            pane.translatesAutoresizingMaskIntoConstraints = false
+            pane.heightAnchor.constraint(equalTo: editors.heightAnchor).isActive = true
+        }
+        editorLayout.target = self
+        editorLayout.action = #selector(changeEditorLayout)
+        editorLayout.selectedSegment = 0
+        changeEditorLayout()
+
+        workspaceBody.orientation = .vertical
+        workspaceBody.alignment = .leading
+        workspaceBody.spacing = 8
+        workspaceBody.setViews([editorLayout, editors, editorFooter], in: .leading)
+        editors.translatesAutoresizingMaskIntoConstraints = false
+        editors.widthAnchor.constraint(equalTo: workspaceBody.widthAnchor).isActive = true
+        editorFooter.translatesAutoresizingMaskIntoConstraints = false
+        editorFooter.widthAnchor.constraint(equalTo: workspaceBody.widthAnchor).isActive = true
+
+        listeningButton.target = self
+        listeningButton.action = #selector(toggleListeningArea)
+        let workspaceHeader = DashboardStyle.stack([listeningButton, DashboardStyle.spacer()])
+        workspaceHeader.detachesHiddenViews = true
+        let workspace = DashboardStyle.card([workspaceHeader])
+        workspace.addArrangedSubview(workspaceBody)
+        workspaceBody.translatesAutoresizingMaskIntoConstraints = false
+        workspaceBodyWidth = workspaceBody.widthAnchor.constraint(equalTo: workspace.widthAnchor, constant: -24)
+        workspaceBodyWidth?.isActive = true
+        workspace.detachesHiddenViews = true
+        editors.setContentHuggingPriority(.defaultLow, for: .vertical)
+        workspaceBody.setContentHuggingPriority(.defaultLow, for: .vertical)
+        workspace.setContentHuggingPriority(.defaultLow, for: .vertical)
+        workspaceSpacer.setContentHuggingPriority(NSLayoutConstraint.Priority(249), for: .vertical)
+        setListeningAreaVisible(listeningDraft.isEditorVisible)
+        mediaCard.setContentHuggingPriority(.required, for: .vertical)
+        transportCard.setContentHuggingPriority(.required, for: .vertical)
+        let playerLayout = DashboardStyle.stack([mediaCard, transportCard, workspace, workspaceSpacer, statusLabel], vertical: true, spacing: 10)
+        playerLayout.detachesHiddenViews = true
+        for child in [mediaCard, transportCard, workspace, statusLabel] {
+            child.widthAnchor.constraint(equalTo: playerLayout.widthAnchor).isActive = true
+        }
+        let dashboard = DashboardStyle.stack([sidebar, playerLayout])
+        dashboard.alignment = .top
+        playerLayout.widthAnchor.constraint(equalTo: dashboard.widthAnchor, constant: -sidebarWidth - dashboard.spacing).isActive = true
+        sidebar.heightAnchor.constraint(equalTo: dashboard.heightAnchor).isActive = true
+        playerLayout.heightAnchor.constraint(equalTo: dashboard.heightAnchor).isActive = true
+        let topBar = DashboardStyle.stack([accountControls, DashboardStyle.spacer()])
+        topBar.setContentHuggingPriority(.required, for: .vertical)
+        dashboard.setContentHuggingPriority(.defaultLow, for: .vertical)
+        let root = DashboardStyle.stack([topBar, dashboard], vertical: true, spacing: 10)
+        topBar.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
+        dashboard.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
+        view.addSubview(root)
         NSLayoutConstraint.activate([
-            accountControls.topAnchor.constraint(equalTo: view.topAnchor, constant: 28),
-            accountControls.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -28),
-            playerLayout.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 28),
-            playerLayout.trailingAnchor.constraint(equalTo: audioScroll.leadingAnchor, constant: -20),
-            audioScroll.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -28),
-            audioScroll.topAnchor.constraint(equalTo: accountControls.bottomAnchor, constant: 12),
-            audioScroll.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -28),
-            audioScroll.widthAnchor.constraint(equalToConstant: 250),
-            playerLayout.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-            progressView.heightAnchor.constraint(equalToConstant: progressView.intrinsicContentSize.height),
-            editors.heightAnchor.constraint(equalToConstant: Layout.listeningAreaHeight)
+            root.topAnchor.constraint(equalTo: view.topAnchor, constant: 12),
+            root.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
+            root.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -6),
+            root.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -12)
         ])
+    }
+
+    @objc private func changeEditorLayout() {
+        let showsTranscript = editorLayout.selectedSegment == 1
+        let showsDictation = !showsTranscript
+        dictationPane.isHidden = !showsDictation
+        transcriptPane.isHidden = !showsTranscript
+        updateManualTextControlsVisibility()
+        if !showsDictation, view.window?.firstResponder === listeningTextView {
+            view.window?.makeFirstResponder(transcriptTextView)
+        } else if !showsTranscript, view.window?.firstResponder === transcriptTextView {
+            view.window?.makeFirstResponder(listeningTextView)
+        }
+    }
+
+    private func updateManualTextControlsVisibility() {
+        let isHidden = !listeningDraft.isEditorVisible
+        saveTextButton.isHidden = isHidden
+        loadTextButton.isHidden = isHidden
+    }
+
+    @objc private func toggleListeningArea() {
+        listeningDraft.text = listeningTextView.string
+        setListeningAreaVisible(!listeningDraft.isEditorVisible)
+        if listeningDraft.isEditorVisible {
+            let editor = editorLayout.selectedSegment == 1
+                ? transcriptTextView : listeningTextView
+            view.window?.makeFirstResponder(editor)
+        } else {
+            view.window?.makeFirstResponder(listeningButton)
+        }
+    }
+
+    private func setListeningAreaVisible(_ isVisible: Bool) {
+        if listeningDraft.isEditorVisible != isVisible {
+            listeningDraft.toggleEditorVisibility()
+        }
+        if !isVisible {
+            workspaceBodyWidth?.isActive = false
+        }
+        workspaceBody.isHidden = !isVisible
+        if isVisible {
+            workspaceBodyWidth?.isActive = true
+        }
+        workspaceSpacer.isHidden = isVisible
+        listeningButton.title = isVisible ? "Hide Listening Area" : "Show Listening Area"
+        updateManualTextControlsVisibility()
     }
 
     private func configureActions() {
@@ -449,8 +548,6 @@ final class PlayerViewController: NSViewController, NSTableViewDataSource, NSTab
         nextButton.action = #selector(moveSegmentForward)
         replayButton.target = self
         replayButton.action = #selector(replaySegment)
-        listeningButton.target = self
-        listeningButton.action = #selector(toggleListeningArea)
         saveTextButton.target = self
         saveTextButton.action = #selector(saveListeningText)
         loadTextButton.target = self
@@ -481,13 +578,6 @@ final class PlayerViewController: NSViewController, NSTableViewDataSource, NSTab
         }
         progressView.onMarkerChange = { [weak self] update in
             self?.moveMarker(update)
-        }
-    }
-
-    @objc private func toggleTranscript() {
-        transcriptPane.isHidden = transcriptToggle.state != .on
-        if transcriptPane.isHidden {
-            view.window?.makeFirstResponder(listeningTextView)
         }
     }
 
@@ -544,55 +634,6 @@ final class PlayerViewController: NSViewController, NSTableViewDataSource, NSTab
                 self.transcriptStatus.stringValue = "Transcript saved. New edits are not saved yet."
             }
         }
-    }
-
-    @objc private func toggleListeningArea() {
-        listeningDraft.text = listeningTextView.string
-        let isVisible = listeningDraft.toggleEditorVisibility()
-        updateListeningAreaVisibility(isVisible)
-
-        if isVisible {
-            listeningTextView.window?.makeFirstResponder(listeningTextView)
-        }
-    }
-
-    private func setListeningAreaVisible(_ isVisible: Bool) {
-        guard listeningDraft.isEditorVisible != isVisible else { DiagnosticLog.event("setListeningAreaVisible", stage: "unavailable_or_cancelled"); return }
-        listeningDraft.toggleEditorVisibility()
-        updateListeningAreaVisibility(isVisible)
-    }
-
-    private func updateListeningAreaVisibility(_ isVisible: Bool) {
-        editors.isHidden = !isVisible
-        formattingControls.isHidden = !isVisible
-        listeningButton.title = isVisible ? "Hide Listening Area" : "Show Listening Area"
-        resizeWindowForListeningArea(isVisible: isVisible)
-    }
-
-    private func resizeWindowForListeningArea(isVisible: Bool) {
-        let listeningAreaContentHeight = Layout.listeningAreaHeight + Layout.listeningAreaSpacing
-        preferredContentSize = NSSize(
-            width: Layout.initialContentSize.width,
-            height: Layout.initialContentSize.height + (isVisible ? listeningAreaContentHeight : 0)
-        )
-
-        guard let window = view.window else { DiagnosticLog.event("resizeWindowForListeningArea", stage: "unavailable_or_cancelled"); return }
-
-        var frame = window.frame
-        let updatedContentHeight = max(
-            window.minSize.height,
-            window.contentLayoutRect.height + (isVisible ? listeningAreaContentHeight : -listeningAreaContentHeight)
-        )
-        let updatedFrame = window.frameRect(forContentRect: NSRect(
-            x: 0,
-            y: 0,
-            width: window.contentLayoutRect.width,
-            height: updatedContentHeight
-        ))
-
-        frame.origin.y -= updatedFrame.height - frame.height
-        frame.size.height = updatedFrame.height
-        window.setFrame(frame, display: true, animate: true)
     }
 
     @objc private func applySelectedFontSize() {
@@ -683,7 +724,11 @@ final class PlayerViewController: NSViewController, NSTableViewDataSource, NSTab
             listeningTextView.textStorage?.setAttributedString(attributedString)
             listeningDraft.text = document.text
             setListeningAreaVisible(true)
-            listeningTextView.window?.makeFirstResponder(listeningTextView)
+            if editorLayout.selectedSegment == 1 {
+                editorLayout.selectedSegment = 0
+                changeEditorLayout()
+            }
+            view.window?.makeFirstResponder(listeningTextView)
             DiagnosticLog.event("loadListeningText", stage: "completed")
             statusLabel.stringValue = "Loaded listening text."
         } catch {
@@ -785,6 +830,7 @@ final class PlayerViewController: NSViewController, NSTableViewDataSource, NSTab
     }
 
     private func refreshAudioList() {
+        audioCountLabel.stringValue = "Audio Files (\(playlist.files.count))"
         audioTable.reloadData()
         if let index = playlist.currentIndex {
             audioTable.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
@@ -968,8 +1014,11 @@ final class PlayerViewController: NSViewController, NSTableViewDataSource, NSTab
         beforeButton.isEnabled = hasTrack && hasExplicitSegment
         nextButton.isEnabled = hasTrack && hasExplicitSegment
         replayButton.isEnabled = hasTrack && playerState.segment != nil
-        playPauseButton.title = playbackController.isPlaying ? "Pause (Command+1)" : "Play (Command+1)"
-        replayButton.title = "Replay Segment (Command+4)"
+        playPauseButton.title = playbackController.isPlaying ? "Pause" : "Play"
+        replayButton.title = "A–B Replay"
+        let playSymbol = playbackController.isPlaying ? "pause.fill" : "play.fill"
+        playPauseButton.image = NSImage(systemSymbolName: playSymbol, accessibilityDescription: nil)
+        playPauseButton.imagePosition = .imageLeading
 
         timeLabel.stringValue = "\(formatTime(currentTime)) / \(formatTime(duration))"
         markerLabel.stringValue = markerText()

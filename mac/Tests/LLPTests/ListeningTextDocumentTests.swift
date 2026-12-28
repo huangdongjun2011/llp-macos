@@ -72,6 +72,15 @@ final class ListeningTextDocumentTests: XCTestCase {
         XCTAssertEqual((restoredAttributes[.font] as? NSFont)?.pointSize, 18)
     }
 
+    func testAdaptiveDefaultColorIsNotSavedAsFixedColor() {
+        let source = NSMutableAttributedString(string: "ab", attributes: [.foregroundColor: NSColor.textColor])
+        source.addAttribute(.foregroundColor, value: NSColor.black, range: NSRange(location: 1, length: 1))
+        let document = ListeningTextDocument(attributedString: source)
+        XCTAssertEqual(document.spans, [
+            .init(start: 1, length: 1, attributes: .init(foregroundColor: "#000000"))
+        ])
+    }
+
     func testValidationUsesUtf16LengthForJapaneseAndEmojiText() throws {
         let document = ListeningTextDocument(
             text: "今日は🙂",

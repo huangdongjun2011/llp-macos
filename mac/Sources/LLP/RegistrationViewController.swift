@@ -91,7 +91,7 @@ final class RegistrationViewController: NSViewController {
         model?.cancel()
         password.stringValue = ""
         confirmPassword.stringValue = ""
-        dismiss(self)
+        presentingViewController?.dismiss(self)
     }
 
     override func viewDidDisappear() {
